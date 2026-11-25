@@ -152,25 +152,27 @@ pub fn drawable_size(env: &Environment, width: u32, height: u32) -> (u32, u32) {
         (width, height)
     }
 }
-/// P2G uses a depth texture, not just a depth renderbuffer, for its main
-/// framebuffer. Both attachments must cover the expanded color target.
-/// Shadow maps and uploaded textures keep their original storage.
-pub fn depth_texture_size(
-    options: &crate::options::Options,
-    format: u32,
-    width: i32,
-    height: i32,
-) -> (i32, i32) {
-    let scale = options.screen_scale() as i32;
-    if options.p2g_wide_screen
-        && matches!(format, 0x1902 | 0x84f9)
-        && (width, height) == (568 * scale, 320 * scale)
-    {
-        if let Some(long) = options.p2g_wide_width {
-            return (long as i32 * scale, height);
-        }
+/// Match the main depth texture to the EAGL color renderbuffer when the
+/// render scale or expanded view enlarges it. Leave offscreen textures alone.
+pub fn depth_texture_size(env: &Environment, format: u32, width: i32, height: i32) -> (i32, i32) {
+    let options = &env.options;
+    let factor = options.scale_hack.get();
+    if (factor == 1 && !options.p2g_wide_screen) || !matches!(format, 0x1902 | 0x84f9) {
+        return (width, height);
     }
-    (width, height)
+    let Some((short, long)) = options.device_screen_size else {
+        return (width, height);
+    };
+    let scale = options.screen_scale();
+    if (width, height) != ((long * scale) as i32, (short * scale) as i32)
+        || !supports(env.bundle.bundle_identifier())
+        || (!options.p2g_wide_screen && validate(&env.mem).is_err())
+    {
+        return (width, height);
+    }
+    let (actual_width, actual_height) =
+        drawable_size(env, (width as u32) * factor, (height as u32) * factor);
+    (actual_width as i32, actual_height as i32)
 }
 pub fn drawable(env: &mut Environment, buffer: u32, guest: (u32, u32), actual: (u32, u32)) {
     if guest == actual {

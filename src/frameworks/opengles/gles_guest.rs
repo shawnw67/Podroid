@@ -3533,7 +3533,7 @@ fn glTexImage2D(
 ) {
     let (width, height) =
         if pixels.is_null() && target == gles11::TEXTURE_2D && level == 0 && border == 0 {
-            super::p2g_wide::depth_texture_size(&env.options, format, width, height)
+            super::p2g_wide::depth_texture_size(env, format, width, height)
         } else {
             (width, height)
         };
