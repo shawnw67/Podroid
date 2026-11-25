@@ -75,6 +75,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -148,7 +150,8 @@ public class LauncherActivity extends Activity {
         "https://api.github.com/repos/shawnw67/Podroid/releases/latest";
     private static final String PREFS = "launcher";
     private static final String PREF_CHECK_UPDATES = "checkUpdates";
-    private static final String PREF_ONLINE_POSTERS = "onlinePosters";
+    private static final String PREF_SHOW_POSTERS = "displayGamePosters";
+    private static final Executor POSTER_DOWNLOADS = Executors.newSingleThreadExecutor();
     private static final String PREF_IGNORED_VERSION = "ignoredUpdateVersion";
     private static final String PREF_P2G_WIDE = "p2gExpandedView";
     private static final String PREF_MHFU_WIDE = "mhfuExpandedView";
@@ -199,6 +202,7 @@ public class LauncherActivity extends Activity {
         Bitmap icon;
         /// Box art or App Store artwork, if available.
         Bitmap poster;
+        boolean hasDownloadedPoster;
         /// See [Library].
         String key;
         long lastPlayed;
@@ -217,6 +221,7 @@ public class LauncherActivity extends Activity {
     /// Every game, and the ones shown with the library's filter and order.
     private final List<App> allApps = new ArrayList<>();
     private final List<App> apps = new ArrayList<>();
+    private volatile List<App> posterRequest;
     private FrameLayout continueSlot;
     private ImageView favoriteFilter;
     private ImageView libraryMenu;
@@ -304,6 +309,12 @@ public class LauncherActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        posterRequest = null;
+        super.onDestroy();
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         buildUi();
@@ -339,6 +350,7 @@ public class LauncherActivity extends Activity {
                 nativeScanApps(getAppsDir().getPath(), iconsDir.getPath(), Languages.preferred(this)),
                 StandardCharsets.UTF_8);
             final List<App> found = new ArrayList<>();
+            File postersDir = getPostersDir();
             for (String line : result.split("\n")) {
                 String[] fields = line.split("\t", -1);
                 if (fields.length < 5) {
@@ -349,20 +361,23 @@ public class LauncherActivity extends Activity {
                 app.name = fields[1];
                 app.icon = loadIcon(fields[2], fields[3], fields[4]);
                 app.bundleId = fields.length > 5 ? fields[5] : "";
-                File postersDir = getPostersDir();
                 app.poster = Posters.cached(postersDir, app.bundleId, app.name);
-                if (app.poster == null) {
+                app.hasDownloadedPoster = app.poster != null;
+                if (!app.hasDownloadedPoster) {
                     app.poster = Posters.fromArtwork(app.path);
                 }
                 loadLibraryInfo(app);
                 found.add(app);
             }
             runOnUiThread(() -> {
+                if (isDestroyed()) {
+                    return;
+                }
                 allApps.clear();
                 allApps.addAll(found);
                 loading = false;
                 refreshLibrary();
-                fetchPosters(found);
+                fetchPosters();
                 offerToUnpackOldIpas();
             });
         }).start();
@@ -372,33 +387,61 @@ public class LauncherActivity extends Activity {
         return new File(getBaseDir(), Posters.DIR);
     }
 
+    private boolean showGamePosters() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        return prefs.getBoolean(PREF_SHOW_POSTERS, false);
+    }
+
+    private void refreshGameArtwork() {
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
+        }
+        showContinueBanner();
+    }
+
     /// Looks for box art online for the games that don't have any yet, and
     /// shows each as it arrives.
-    private void fetchPosters(final List<App> found) {
-        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_ONLINE_POSTERS, true)) {
+    private void fetchPosters() {
+        posterRequest = null;
+        if (!showGamePosters()) {
             return;
         }
+        final List<App> found = new ArrayList<>();
+        for (App app : allApps) {
+            if (!app.hasDownloadedPoster) {
+                found.add(app);
+            }
+        }
+        if (found.isEmpty()) {
+            return;
+        }
+        posterRequest = found;
         final File dir = getPostersDir();
         final String userAgent = "Podroid/"
             + new String(nativeVersion(), StandardCharsets.UTF_8).trim()
             + " (https://github.com/shawnw67/Podroid)";
-        new Thread(() -> {
+        POSTER_DOWNLOADS.execute(() -> {
             for (final App app : found) {
-                if (!Posters.shouldFetch(dir, app.bundleId, app.name)) {
-                    continue;
+                if (posterRequest != found) {
+                    return;
                 }
-                final Bitmap poster = Posters.fetch(dir, app.bundleId, app.name, userAgent);
+                final Bitmap poster = Posters.shouldFetch(dir, app.bundleId, app.name)
+                    ? Posters.fetch(dir, app.bundleId, app.name, userAgent)
+                    : Posters.cached(dir, app.bundleId, app.name);
                 if (poster == null) {
                     continue;
                 }
                 runOnUiThread(() -> {
-                    app.poster = poster;
-                    if (adapter != null) {
-                        adapter.notifyDataSetChanged();
+                    if (!isDestroyed() && allApps.contains(app)) {
+                        app.poster = poster;
+                        app.hasDownloadedPoster = true;
+                        if (showGamePosters()) {
+                            refreshGameArtwork();
+                        }
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private static Bitmap loadIcon(String path, String width, String height) {
@@ -1162,8 +1205,9 @@ public class LauncherActivity extends Activity {
     }
 
     private void bindGameArtwork(ImageView image, App app) {
-        Bitmap artwork = app.poster != null ? app.poster : app.icon;
-        image.setScaleType(app.poster != null
+        boolean usePoster = showGamePosters() && app.poster != null;
+        Bitmap artwork = usePoster ? app.poster : app.icon;
+        image.setScaleType(usePoster
             ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
         int padding = artwork == null ? dp(8) : 0;
         image.setPadding(padding, padding, padding, padding);
@@ -1686,9 +1730,12 @@ public class LauncherActivity extends Activity {
         LinearLayout app = settingsSection(layout, R.string.settings_app);
         addSettingsRow(app, getString(R.string.language_title),
             Languages.name(this, Languages.chosenTag(this)), v -> showLanguages(dialog));
-        addSwitch(app, getString(R.string.option_online_posters),
-            prefs.getBoolean(PREF_ONLINE_POSTERS, true),
-            b -> prefs.edit().putBoolean(PREF_ONLINE_POSTERS, b).apply());
+        addSwitch(app, getString(R.string.option_show_game_posters), showGamePosters(),
+            showPosters -> {
+                prefs.edit().putBoolean(PREF_SHOW_POSTERS, showPosters).apply();
+                refreshGameArtwork();
+                fetchPosters();
+            });
         addSwitch(app, getString(R.string.option_check_updates),
             prefs.getBoolean(PREF_CHECK_UPDATES, true),
             b -> prefs.edit().putBoolean(PREF_CHECK_UPDATES, b).apply());

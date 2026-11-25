@@ -129,7 +129,7 @@
     <string name="option_tilt_controls">Use the stick for tilt controls</string>
     <string name="option_network">Allow games to use the network</string>
     <string name="option_check_updates">Check for updates automatically</string>
-    <string name="option_online_posters">Get game posters online</string>
+    <string name="option_show_game_posters">Show game posters</string>
     <string name="language">Language: %1$s</string>
     <string name="language_title">Language</string>
     <string name="language_system">System default</string>
