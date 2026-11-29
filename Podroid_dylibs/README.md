@@ -15,13 +15,20 @@ These are impractical to reimplement, but they are Free Software.
 * Binary origin: `/usr/lib/` of `iPhoneOS4.0.sdk` from `xcode_3.2.3_and_ios_sdk_4.0.1.dmg`
 * Source code: <https://github.com/apple-oss-distributions/gcc/tree/gcc-5664>
 
-## `libz.1.2.3.dylib`
+## `libc++.1.dylib`
 
-* Aliases: `libz.1.1.3.dylib`, `libz.1.dylib`, `libz.dylib`
+* License: University of Illinois/NCSA or MIT (see `COPYING.libcxx`)
+* Binary origin: LLVM libc++ 3.6.2 compiled for armv7 iOS
+* Build code: `dev-scripts/build-ios-armv7-libcxx.py`
+* Source code: <https://releases.llvm.org/3.6.2/>
+
+## `libz.1.dylib`
+
+* Aliases: `libz.1.1.3.dylib`, `libz.1.2.3.dylib`, `libz.dylib`
 * License: zlib License (see `COPYING.libz`)
-* Binary origin: compilation of zlib source code
-* Build code: <https://github.com/touchHLE/zlib-dylib/tree/v0.3.0>
-* Source code: <https://github.com/apple-oss-distributions/zlib/tree/zlib-23.0.1>
+* Binary origin: zlib 1.4 compiled for armv7 iOS
+* Build code: `dev-scripts/build-ios-armv7-zlib.sh`
+* Source code: <https://zlib.net/>
 
 ## `libsqlite3.dylib`
 

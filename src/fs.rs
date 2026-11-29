@@ -738,7 +738,7 @@ impl Fs {
 
         // Some Free Software libraries are bundled with touchHLE.
         use paths::DYLIBS_DIR;
-        let usr_lib = FsNode::dir()
+        let mut usr_lib = FsNode::dir()
             .with_child(
                 "libgcc_s.1.dylib",
                 FsNode::resource_file(format!("{DYLIBS_DIR}/libgcc_s.1.dylib")),
@@ -754,22 +754,22 @@ impl Fs {
             )
             .with_child(
                 "libz.1.2.3.dylib",
-                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.2.3.dylib")),
+                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.dylib")),
             )
             .with_child(
                 // symlink
                 "libz.1.dylib",
-                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.2.3.dylib")),
+                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.dylib")),
             )
             .with_child(
                 // symlink
                 "libz.dylib",
-                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.2.3.dylib")),
+                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.dylib")),
             )
             .with_child(
                 // symlink
                 "libz.1.1.3.dylib",
-                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.2.3.dylib")),
+                FsNode::resource_file(format!("{DYLIBS_DIR}/libz.1.dylib")),
             )
             .with_child(
                 "libsqlite3.dylib",
@@ -794,6 +794,11 @@ impl Fs {
                 "libxml2.2.7.8.dylib",
                 FsNode::resource_file(format!("{DYLIBS_DIR}/libxml2.2.dylib")),
             );
+        let libcxx_resource = format!("{DYLIBS_DIR}/libc++.1.dylib");
+        // Android's launcher scans bundles before SDLActivity exists.
+        if !read_only_mode && paths::ResourceFile::open(&libcxx_resource).is_ok() {
+            usr_lib = usr_lib.with_child("libc++.1.dylib", FsNode::resource_file(libcxx_resource));
+        }
 
         let mut app_dir_children = HashMap::new();
         app_dir_children.insert(bundle_dir_name, app_bundle.into_fs_node());

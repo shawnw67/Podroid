@@ -222,6 +222,7 @@ impl BundleData {
     }
 
     /// Open a bundle. An IPA gets unpacked next to it, if that wasn't done yet.
+    #[cfg(not(target_os = "android"))]
     pub fn open_any(path: &Path) -> Result<BundleData, String> {
         let is_ipa = path
             .extension()

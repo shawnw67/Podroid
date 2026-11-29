@@ -13,7 +13,7 @@
 
 use crate::fs::{BundleData, Fs, GuestPath, GuestPathBuf};
 use crate::image::Image;
-use crate::window::DeviceFamily;
+use crate::window::{DeviceFamily, DeviceOrientation};
 use plist::dictionary::Dictionary;
 use plist::Value;
 use std::io::Cursor;
@@ -424,33 +424,42 @@ impl Bundle {
             .map(|v| v.as_string().unwrap())
     }
 
-    pub fn supported_interface_orientations(&self) -> Vec<&str> {
-        // UIInterfaceOrientation (iPhone OS 2.0) is a single string
-        // (or a comma separated list of strings).
-        // UISupportedInterfaceOrientations (iOS 3.2) is an array of strings and
-        // takes precedence.
-        self.plist
-            .get("UISupportedInterfaceOrientations")
-            .map(|v| {
-                v.as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|o| o.as_string().unwrap())
-                    .collect()
-            })
-            .unwrap_or_else(|| {
-                if let Some(v) = self
-                    .plist
-                    .get("UIInterfaceOrientation") {
-                    let str = v.as_string().unwrap();
-                    if str.contains(',') {
-                        log!("UIInterfaceOrientation is a comma separated list of strings ({}), splitting!", str);
-                    }
-                    str.split(',').collect()
-                } else {
-                    vec!["UIInterfaceOrientationPortrait"]
+    pub fn startup_orientation(&self, family: DeviceFamily) -> DeviceOrientation {
+        let orientations = (family == DeviceFamily::iPad)
+            .then(|| self.plist.get("UISupportedInterfaceOrientations~ipad"))
+            .flatten()
+            .or_else(|| self.plist.get("UISupportedInterfaceOrientations"))
+            .and_then(Value::as_array);
+        if let Some(orientations) = orientations {
+            return Self::preferred_orientation(orientations.iter().filter_map(Value::as_string));
+        }
+
+        // Older games use a single orientation or a comma-separated list.
+        let legacy = self
+            .plist
+            .get("UIInterfaceOrientation")
+            .and_then(Value::as_string)
+            .unwrap_or_default();
+        Self::preferred_orientation(legacy.split(','))
+    }
+
+    fn preferred_orientation<'a>(orientations: impl Iterator<Item = &'a str>) -> DeviceOrientation {
+        let mut first_supported = None;
+        for orientation in orientations {
+            let orientation = match orientation.trim() {
+                "UIInterfaceOrientationPortrait" => return DeviceOrientation::Portrait,
+                "UIInterfaceOrientationPortraitUpsideDown" => DeviceOrientation::PortraitUpsideDown,
+                // Interface orientation describes content rotation, which is
+                // opposite to the corresponding device rotation.
+                "UIInterfaceOrientationLandscapeLeft" => DeviceOrientation::LandscapeRight,
+                "UIInterfaceOrientationLandscapeRight" | "UIInterfaceOrientationLandscape" => {
+                    DeviceOrientation::LandscapeLeft
                 }
-            })
+                _ => continue,
+            };
+            first_supported.get_or_insert(orientation);
+        }
+        first_supported.unwrap_or(DeviceOrientation::Portrait)
     }
 
     pub fn device_family_array(&self) -> Vec<DeviceFamily> {

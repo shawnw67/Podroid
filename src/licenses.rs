@@ -279,6 +279,16 @@ fn print(
                 .trim_start()
         )?;
         divider(out)?;
+        writeln!(
+            out,
+            "This distribution includes LLVM libc++ 3.6.2 under the following terms:"
+        )?;
+        writeln!(
+            out,
+            "{}",
+            read_bundled_file(&format!("{}/COPYING.libcxx", crate::paths::DYLIBS_DIR))
+        )?;
+        divider(out)?;
         writeln!(out, "{INTERNAL_ZLIB_DYLIB_DESCRIPTION}")?;
         writeln!(
             out,

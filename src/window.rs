@@ -691,7 +691,10 @@ impl Window {
         icon: Option<Image>,
         launch_image: Option<Image>,
         options: &mut Options,
-        support: Option<&crate::device_profiles::DeviceSupport>,
+        game: Option<(
+            &crate::bundle::Bundle,
+            &crate::device_profiles::DeviceSupport,
+        )>,
     ) -> Window {
         if env::consts::OS == "android" {
             // Don't block the event loop while the app is paused (touchHLE
@@ -703,7 +706,7 @@ impl Window {
 
         let sdl_ctx = sdl2::init().unwrap();
         let video_ctx = sdl_ctx.video().unwrap();
-        if let Some(support) = support {
+        if let Some((bundle, support)) = game {
             let host = video_ctx.display_bounds(0).ok().map(|bounds| {
                 let size = bounds.size();
                 // Only Android uses the physical size (see device_profiles),
@@ -718,6 +721,10 @@ impl Window {
                 crate::device_profiles::HostScreen { size, inches }
             });
             crate::device_profiles::apply(options, support, host);
+            if options.initial_orientation == DeviceOrientation::Portrait {
+                options.initial_orientation =
+                    bundle.startup_orientation(options.device_family.unwrap());
+            }
         } else {
             // The app picker keeps its legacy geometry, without auto-selection.
             options.device_screen_size = Some(
@@ -756,8 +763,6 @@ impl Window {
         }
 
         let scale_hack = options.scale_hack;
-        // TODO: some apps specify their orientation in Info.plist, we could use
-        // that here.
         let device_family = options.device_family.unwrap_or(DeviceFamily::iPhone);
         let portrait_size = options
             .device_screen_size

@@ -241,15 +241,27 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
         log!("Warning: The bundle path has a trailing quotation mark! This often happens accidentally on Windows when tab-completing, because '\\\"' gets interpreted by Rust in the wrong way. Did you meant to write {:?}?", fixed);
     }
 
-    let bundle_data = fs::BundleData::open_any(&bundle_path)
-        .map_err(|e| format!("Could not open app bundle: {e}"))?;
+    #[cfg(target_os = "android")]
+    let bundle_data = {
+        if bundle_path
+            .extension()
+            .is_none_or(|extension| extension != "app")
+            || !bundle_path.is_dir()
+        {
+            return Err("Open a game by importing its IPA from the Android launcher first.".into());
+        }
+        fs::BundleData::open_host_dir(&bundle_path)
+    };
+    #[cfg(not(target_os = "android"))]
+    let bundle_data = fs::BundleData::open_any(&bundle_path);
+    let bundle_data = bundle_data.map_err(|e| format!("Could not open app bundle: {e}"))?;
     let (bundle, fs) = match bundle::Bundle::new_bundle_and_fs_from_host_path(
         bundle_data,
         /* read_only_mode: */ false,
     ) {
         Ok(bundle) => bundle,
         Err(err) => {
-            return Err(format!("Application bundle error: {err}. Check that the path is to an .app directory or an .ipa file."));
+            return Err(format!("Application bundle error: {err}"));
         }
     };
 

@@ -320,41 +320,6 @@ impl Environment {
             return Err("Only one (real) Environment can exist at a time!".to_string());
         }
 
-        // Certain apps need to launch in a non-portrait orientation, and this
-        // should be handled before creating the window because handling of
-        // window rotation after-the-fact is somewhat glitchy.
-        // This also ensures the splash screen is correctly oriented.
-        if options.initial_orientation == window::DeviceOrientation::Portrait {
-            if let Some(&non_portrait_orientation) = bundle
-                .supported_interface_orientations()
-                .iter()
-                .find(|&&o| o != "UIInterfaceOrientationPortrait")
-            {
-                // TODO: Overwriting the options might not be ideal; do we need
-                //       to distinguish this kind of orientation change from
-                //       others?
-                options.initial_orientation = match non_portrait_orientation {
-                    // UIInterfaceOrientation values are flipped relative to
-                    // (UI)DeviceOrientation values (content has to rotate in
-                    // the opposite direction to how the device rotates).
-                    "UIInterfaceOrientationPortraitUpsideDown" => {
-                        window::DeviceOrientation::PortraitUpsideDown
-                    }
-                    "UIInterfaceOrientationLandscapeLeft" => {
-                        window::DeviceOrientation::LandscapeRight
-                    }
-                    "UIInterfaceOrientationLandscapeRight" => {
-                        window::DeviceOrientation::LandscapeLeft
-                    }
-                    // This appears to be an older way set the orientation.
-                    // From testing, it seems to correspond to left.
-                    "UIInterfaceOrientationLandscape" => window::DeviceOrientation::LandscapeLeft,
-                    other => unimplemented!("Unsupported startup orientation: {:?}", other),
-                };
-                log!("App needs non-portrait user interface orientation {:?}, applying device orientation {:?}.", non_portrait_orientation, options.initial_orientation);
-            }
-        }
-
         let device_family_override = options.device_family;
         let device_family_array = bundle.device_family_array();
         let device_family = match device_family_array.len() {
@@ -405,6 +370,10 @@ impl Environment {
 
         let window = if options.headless {
             crate::device_profiles::apply(&mut options, &device_support, None);
+            if options.initial_orientation == window::DeviceOrientation::Portrait {
+                options.initial_orientation =
+                    bundle.startup_orientation(options.device_family.unwrap());
+            }
             None
         } else {
             let icon = bundle.load_icon(&fs);
@@ -444,7 +413,7 @@ impl Environment {
                 icon.ok(),
                 launch_image,
                 &mut options,
-                Some(&device_support),
+                Some((&bundle, &device_support)),
             )))
         };
 
@@ -497,13 +466,28 @@ impl Environment {
             crate::frameworks::opengles::validate_p2g_wide(&mem)?;
         }
 
-        // Apps built with newer SDKs link to LLVM's libc++, which touchHLE
-        // doesn't bundle. The C++ ABI and unwinding functions they use from it
-        // (e.g. `__cxa_guard_acquire`, `_Unwind_SjLj_Register`) are also
-        // provided by GNU libstdc++ and libgcc, so those are loaded instead.
+        // Some newer apps link to libc++ for the shared C++ ABI and unwind
+        // functions alone. Keep the GNU runtime for those apps. Real
+        // std::__1 imports need the matching libc++ types and implementations.
+        const LIBCXX: &str = "/usr/lib/libc++.1.dylib";
+        let uses_libcxx_types = executable
+            .external_relocations
+            .iter()
+            .map(|(_, name)| name)
+            .chain(
+                executable
+                    .sections
+                    .iter()
+                    .filter_map(|section| section.dyld_indirect_symbol_info.as_ref())
+                    .flat_map(|info| info.indirect_undef_symbols.iter().flatten()),
+            )
+            .any(|name| name.contains("St3__1"));
         let mut dylib_paths: Vec<String> = Vec::new();
         for dylib in &executable.dynamic_libraries {
-            if dylib == "/usr/lib/libc++.1.dylib" {
+            if dylib == LIBCXX {
+                if uses_libcxx_types && fs.is_file(fs::GuestPath::new(LIBCXX)) {
+                    dylib_paths.push(dylib.clone());
+                }
                 for gnu_dylib in [
                     "/usr/lib/libstdc++.6.0.9.dylib",
                     "/usr/lib/libgcc_s.1.dylib",
@@ -548,11 +532,13 @@ impl Environment {
                 let dylib_slide = match name {
                     "libstdc++.6.dylib" | "libstdc++.6.0.9.dylib" => 0x3748a000,
                     "libgcc_s.1.dylib" => 0x30000000,
+                    // Compiled as an unslid armv7 Mach-O. Keep its image
+                    // separate from the bundled GNU C++ runtime.
+                    "libc++.1.dylib" => 0x3800_0000,
                     "libz.1.dylib" | "libz.1.2.3.dylib" | "libz.dylib" | "libz.1.1.3.dylib" => {
-                        // We build `libz` from sources with our OSS toolchain,
-                        // the base address is already set and sliding is not
-                        // needed.
-                        0
+                        // Keep the updated guest zlib at its historical base
+                        // address.
+                        0x301f6000
                     }
                     "libsqlite3.dylib" | "libsqlite3.0.dylib" => {
                         // We build `libsqlite3` from sources with our OSS

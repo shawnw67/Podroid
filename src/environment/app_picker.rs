@@ -80,7 +80,7 @@ fn load_apps(options: &Options) -> Result<Vec<AppInfo>, String> {
             .and_then(|apps| {
                 if apps.is_empty() {
                     Err(format!(
-                        "{} 文件夹里还没有应用。\n\n点击下方的「文件管理」，把 .ipa 文件或 .app 文件夹放进 Podroid_apps 文件夹即可。",
+                        "{} 文件夹里还没有应用。\n\n点击下方的「文件管理」，把解压后的 .app 文件夹放进 Podroid_apps。",
                         apps_dir.display()
                     ))
                 } else {
@@ -94,12 +94,12 @@ fn enumerate_apps(apps_dir: &Path, languages: &[String]) -> Result<Vec<AppInfo>,
     let mut apps = Vec::new();
     for app in std::fs::read_dir(apps_dir)? {
         let app_path = app?.path();
-        if app_path.extension() != Some(OsStr::new("app")) {
+        if app_path.extension() != Some(OsStr::new("app")) || !app_path.is_dir() {
             continue;
         }
 
         // TODO: avoid loading the whole FS somehow?
-        let (bundle, fs) = match BundleData::open_any(&app_path).and_then(|bundle_data| {
+        let (bundle, fs) = match BundleData::open_host_dir(&app_path).and_then(|bundle_data| {
             Bundle::new_bundle_and_fs_from_host_path(bundle_data, /* read_only_mode: */ true)
         }) {
             Ok(ok) => ok,
