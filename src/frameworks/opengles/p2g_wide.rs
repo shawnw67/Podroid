@@ -142,20 +142,37 @@ pub fn validate(mem: &Mem) -> Result<(), String> {
 }
 /// Expand only landscape screen-sized drawable storage.
 /// Other targets stay intact.
-pub fn drawable_size(env: &Environment, width: u32, height: u32) -> (u32, u32) {
-    let Some(long) = env.options.p2g_wide_width else {
+pub fn drawable_size(options: &crate::options::Options, width: u32, height: u32) -> (u32, u32) {
+    let Some(long) = options.p2g_wide_width else {
         return (width, height);
     };
-    if env.options.p2g_wide_screen && width as u64 * 320 == height as u64 * 568 {
+    if options.p2g_wide_screen && width as u64 * 320 == height as u64 * 568 {
         (width / 568 * long, height)
     } else {
         (width, height)
     }
 }
+
 /// Match the main depth texture to the EAGL color renderbuffer when the
 /// render scale or expanded view enlarges it. Leave offscreen textures alone.
 pub fn depth_texture_size(env: &Environment, format: u32, width: i32, height: i32) -> (i32, i32) {
-    let options = &env.options;
+    let requested = (width, height);
+    let target = depth_texture_dimensions(&env.options, format, requested);
+    if target != requested
+        && supports(env.bundle.bundle_identifier())
+        && (env.options.p2g_wide_screen || validate(&env.mem).is_ok())
+    {
+        target
+    } else {
+        requested
+    }
+}
+
+fn depth_texture_dimensions(
+    options: &crate::options::Options,
+    format: u32,
+    (width, height): (i32, i32),
+) -> (i32, i32) {
     let factor = options.scale_hack.get();
     if (factor == 1 && !options.p2g_wide_screen) || !matches!(format, 0x1902 | 0x84f9) {
         return (width, height);
@@ -164,14 +181,11 @@ pub fn depth_texture_size(env: &Environment, format: u32, width: i32, height: i3
         return (width, height);
     };
     let scale = options.screen_scale();
-    if (width, height) != ((long * scale) as i32, (short * scale) as i32)
-        || !supports(env.bundle.bundle_identifier())
-        || (!options.p2g_wide_screen && validate(&env.mem).is_err())
-    {
+    if (width, height) != ((long * scale) as i32, (short * scale) as i32) {
         return (width, height);
     }
     let (actual_width, actual_height) =
-        drawable_size(env, (width as u32) * factor, (height as u32) * factor);
+        drawable_size(options, (width as u32) * factor, (height as u32) * factor);
     (actual_width as i32, actual_height as i32)
 }
 pub fn drawable(env: &mut Environment, buffer: u32, guest: (u32, u32), actual: (u32, u32)) {
@@ -458,7 +472,9 @@ fn is_glare_quad(vertices: &[u8], (width, height): (i32, i32)) -> bool {
     let top_alpha = vertices[3];
     let corners = [(0, 0), (width, 0), (0, height), (width, height)];
     vertices
-        .chunks_exact(12)
+        .as_chunks::<12>()
+        .0
+        .iter()
         .zip(corners)
         .zip([top_alpha, top_alpha, 0, 0])
         .all(|((v, (x, y)), alpha)| {
@@ -548,16 +564,34 @@ mod tests {
         let o = crate::options::Options {
             p2g_wide_screen: true,
             p2g_wide_width: Some(694),
+            device_screen_size: Some((320, 568)),
             retina: true,
             ..Default::default()
         };
-        assert_eq!(depth_texture_size(&o, 0x1902, 1136, 640), (1388, 640));
-        assert_eq!(depth_texture_size(&o, 0x1902, 512, 512), (512, 512));
-        assert_eq!(depth_texture_size(&o, gl::RGBA, 1136, 640), (1136, 640));
+        assert_eq!(
+            depth_texture_dimensions(&o, 0x1902, (1136, 640)),
+            (1388, 640)
+        );
+        assert_eq!(depth_texture_dimensions(&o, 0x1902, (512, 512)), (512, 512));
+        assert_eq!(
+            depth_texture_dimensions(&o, gl::RGBA, (1136, 640)),
+            (1136, 640)
+        );
         let off = crate::options::Options {
             p2g_wide_screen: false,
             ..o
         };
-        assert_eq!(depth_texture_size(&off, 0x1902, 1136, 640), (1136, 640));
+        assert_eq!(
+            depth_texture_dimensions(&off, 0x1902, (1136, 640)),
+            (1136, 640)
+        );
+        let scaled = crate::options::Options {
+            scale_hack: 2.try_into().unwrap(),
+            ..off
+        };
+        assert_eq!(
+            depth_texture_dimensions(&scaled, 0x1902, (1136, 640)),
+            (2272, 1280)
+        );
     }
 }

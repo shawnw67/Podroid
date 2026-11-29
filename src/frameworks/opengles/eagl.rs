@@ -911,7 +911,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     };
 
     let guest_size = (width, height);
-    let (width, height) = super::p2g_wide::drawable_size(env, width, height);
+    let (width, height) = super::p2g_wide::drawable_size(&env.options, width, height);
 
     // Apple's documentation states that the receiver must be the current
     // context when calling `renderbufferStorage:fromDrawable:`.  If no
