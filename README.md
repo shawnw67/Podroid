@@ -42,6 +42,12 @@ Podroid 使用高层模拟：执行游戏的 ARM 代码，并自行实现游戏�
 
 同名游戏的不同版本、语言包或修改包可能有不同表现。上述列表不表示所有流程、联网功能和所有设备均已验证。上游的 [应用兼容数据库](https://appdb.touchhle.org/) 可作参考，但不会完整反映本分支的新增适配。
 
+### 适配清单
+
+下图汇总了目前的适配情况：上方为做过专用适配的游戏及其修复内容，下方为随附预设与其他兼容修复涉及的标题。
+
+![Podroid 游戏适配清单（截至 2026-11-29）](res/Podroid_compatibility_2026-11-29.jpg)
+
 ## 下载与安装
 
 从本仓库 [Releases](https://github.com/shawnw67/Podroid/releases) 下载 Android ARM64 APK。新版发布文件使用 `Podroid_vX.Y.Z_Android_AArch64.apk` 命名；历史版本仍使用 UFtouchHLE 名称。

@@ -42,6 +42,12 @@ Choosing an iPhone 5s, iPhone 6, or another device profile changes the reported 
 
 Different versions, localizations, or modified packages of the same game may behave differently. This table does not imply that every game mode, online feature, or device has been verified. The [upstream compatibility database](https://appdb.touchhle.org/) is a useful reference, but does not fully reflect this fork's additions.
 
+### Compatibility chart
+
+The chart below summarises the current state: games that received dedicated fixes at the top, and the titles covered by the bundled presets and other compatibility fixes below them. The chart itself is in Chinese.
+
+![Podroid compatibility chart (up to 2026-11-29)](res/Podroid_compatibility_2026-11-29.jpg)
+
 ## Download and installation
 
 Download the Android ARM64 APK from this repository's [Releases](https://github.com/shawnw67/Podroid/releases). New release files use the name `Podroid_vX.Y.Z_Android_AArch64.apk`; older releases retain the UFtouchHLE name.
