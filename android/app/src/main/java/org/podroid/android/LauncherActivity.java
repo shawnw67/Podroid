@@ -152,6 +152,7 @@ public class LauncherActivity extends Activity {
     private static final String PREF_CHECK_UPDATES = "checkUpdates";
     private static final String PREF_SHOW_POSTERS = "displayGamePosters";
     private static final Executor POSTER_DOWNLOADS = Executors.newSingleThreadExecutor();
+    private static final Executor LIBRARY_SCANS = Executors.newSingleThreadExecutor();
     private static final String PREF_IGNORED_VERSION = "ignoredUpdateVersion";
     private static final String PREF_P2G_WIDE = "p2gExpandedView";
     private static final String PREF_MHFU_WIDE = "mhfuExpandedView";
@@ -200,9 +201,8 @@ public class LauncherActivity extends Activity {
         String path;
         String name;
         Bitmap icon;
-        /// Box art or App Store artwork, if available.
+        /// Downloaded box art, if available.
         Bitmap poster;
-        boolean hasDownloadedPoster;
         /// See [Library].
         String key;
         long lastPlayed;
@@ -339,7 +339,7 @@ public class LauncherActivity extends Activity {
         loading = true;
         updateStatus();
         final File iconsDir = new File(getCacheDir(), "launcher_icons");
-        new Thread(() -> {
+        LIBRARY_SCANS.execute(() -> {
             File[] old = iconsDir.listFiles();
             if (old != null) {
                 for (File file : old) {
@@ -362,10 +362,6 @@ public class LauncherActivity extends Activity {
                 app.icon = loadIcon(fields[2], fields[3], fields[4]);
                 app.bundleId = fields.length > 5 ? fields[5] : "";
                 app.poster = Posters.cached(postersDir, app.bundleId, app.name);
-                app.hasDownloadedPoster = app.poster != null;
-                if (!app.hasDownloadedPoster) {
-                    app.poster = Posters.fromArtwork(app.path);
-                }
                 loadLibraryInfo(app);
                 found.add(app);
             }
@@ -380,7 +376,7 @@ public class LauncherActivity extends Activity {
                 fetchPosters();
                 offerToUnpackOldIpas();
             });
-        }).start();
+        });
     }
 
     private File getPostersDir() {
@@ -408,7 +404,7 @@ public class LauncherActivity extends Activity {
         }
         final List<App> found = new ArrayList<>();
         for (App app : allApps) {
-            if (!app.hasDownloadedPoster) {
+            if (app.poster == null) {
                 found.add(app);
             }
         }
@@ -434,7 +430,6 @@ public class LauncherActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && allApps.contains(app)) {
                         app.poster = poster;
-                        app.hasDownloadedPoster = true;
                         if (showGamePosters()) {
                             refreshGameArtwork();
                         }

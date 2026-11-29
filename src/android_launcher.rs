@@ -154,7 +154,7 @@ fn scan_app(
     let name = clean(&bundle.localized_display_name(&fs, languages));
 
     let mut icon_fields = "\t\t0\t0".to_string();
-    if let Ok(icon) = bundle.load_icon(&fs) {
+    if let Some(icon) = bundle.load_launcher_icon(&fs) {
         let (width, height) = icon.dimensions();
         let pixels: Vec<u8> = icon
             .pixels()

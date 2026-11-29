@@ -287,6 +287,110 @@ impl Bundle {
         };
         let mut image =
             Image::from_bytes(&bytes).map_err(|e| format!("Could not parse icon image: {e}"))?;
+        self.decorate_icon(&mut image);
+        Ok(image)
+    }
+
+    /// The game library uses the largest available source, independent of the
+    /// emulated device's icon size.
+    #[cfg(any(target_os = "android", test))]
+    pub(crate) fn load_launcher_icon(&self, fs: &Fs) -> Option<Image> {
+        let mut declared = Vec::new();
+        for keys in [
+            Some(&self.plist),
+            self.plist
+                .get("CFBundleIcons")
+                .and_then(Value::as_dictionary)
+                .and_then(|icons| icons.get("CFBundlePrimaryIcon"))
+                .and_then(Value::as_dictionary),
+            self.plist
+                .get("CFBundleIcons~ipad")
+                .and_then(Value::as_dictionary)
+                .and_then(|icons| icons.get("CFBundlePrimaryIcon"))
+                .and_then(Value::as_dictionary),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for key in ["CFBundleIconFile", "CFBundleIconName"] {
+                declared.extend(keys.get(key).and_then(Value::as_string));
+            }
+            for key in ["CFBundleIconFiles", "CFBundleIconFiles~ipad"] {
+                if let Some(files) = keys.get(key).and_then(Value::as_array) {
+                    declared.extend(files.iter().filter_map(Value::as_string));
+                }
+            }
+        }
+        let stem = |name: &str| {
+            name.to_ascii_lowercase()
+                .trim_end_matches(".png")
+                .split(['@', '~'])
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let declared_stems: std::collections::HashSet<_> =
+            declared.iter().map(|name| stem(name)).collect();
+        let mut candidates: std::collections::BTreeSet<_> = declared
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                if name.to_ascii_lowercase().ends_with(".png") {
+                    name.to_owned()
+                } else {
+                    format!("{name}.png")
+                }
+            })
+            .collect();
+        if let Ok(names) = fs.enumerate(&self.path) {
+            for name in names.filter(|name| name.to_ascii_lowercase().ends_with(".png")) {
+                let name_stem = stem(name);
+                let conventional = ["icon", "appicon"].iter().any(|prefix| {
+                    name_stem.strip_prefix(prefix).is_some_and(|suffix| {
+                        suffix.is_empty()
+                            || suffix
+                                .trim_start_matches('-')
+                                .starts_with(|c: char| c.is_ascii_digit())
+                    })
+                });
+                if conventional || declared_stems.contains(&name_stem) {
+                    candidates.insert(name.to_owned());
+                }
+            }
+        }
+
+        let mut best = None;
+        let mut best_edge = 0;
+        for name in ["iTunesArtwork@2x", "iTunesArtwork"]
+            .into_iter()
+            .chain(candidates.iter().map(String::as_str))
+        {
+            let path = self.path.join(name);
+            if !fs.is_file(&path) || !matches!(fs.size(&path), Ok(size) if size <= 16 << 20) {
+                continue;
+            }
+            let Ok(bytes) = fs.read(path) else { continue };
+            let Some((width, height)) = Image::encoded_dimensions(&bytes) else {
+                continue;
+            };
+            let edge = width.min(height);
+            if edge <= best_edge
+                || width.max(height) > 2048
+                || (name.starts_with("iTunesArtwork") && width != height)
+            {
+                continue;
+            }
+            if let Ok(icon) = Image::from_bytes(&bytes) {
+                best_edge = edge;
+                best = Some(icon);
+            }
+        }
+        let mut icon = best?.reduce_for_icon(512);
+        self.decorate_icon(&mut icon);
+        Some(icon)
+    }
+
+    fn decorate_icon(&self, image: &mut Image) {
         // UIPrerenderedIcon is used to avoid iOS applying a sheen effect,
         // should be boolean, but some apps use a string, so we check both.
         // See https://developer.apple.com/library/archive/qa/qa1614/_index.html
@@ -302,7 +406,6 @@ impl Bundle {
         // let's scale to match.
         let corner_radius = (10.0 / 57.0) * (image.dimensions().0 as f32);
         image.round_corners(corner_radius, /* four_corners: */ true, add_sheen);
-        Ok(image)
     }
 
     pub fn main_nib_filename(&self, device_family: Option<DeviceFamily>) -> Option<&str> {
@@ -473,6 +576,55 @@ fn launch_image_sizes(plist: &Dictionary) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod display_support_tests {
     use super::*;
+
+    #[test]
+    fn launcher_icon_uses_store_artwork_or_largest_valid_bundle_icon() {
+        let dir = std::env::temp_dir().join(format!("podroid-icons-{}.app", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut plist = Dictionary::new();
+        plist.insert("CFBundleIdentifier".into(), "org.podroid.icon-test".into());
+        plist.insert("CFBundleIconFile".into(), "GameMark".into());
+        Value::Dictionary(plist)
+            .to_file_xml(dir.join("Info.plist"))
+            .unwrap();
+
+        let write_image = |name: &str, size: i32| {
+            let image = Image::from_pixels(
+                size as u32,
+                size as u32,
+                vec![255; (size * size * 4) as usize],
+            );
+            let mut png = Vec::<u8>::new();
+            assert_ne!(
+                image.write_png_image(
+                    std::ptr::from_mut(&mut png).cast(),
+                    size,
+                    size,
+                    image.pixels(),
+                    size * 4,
+                ),
+                0,
+            );
+            std::fs::write(dir.join(name), png).unwrap();
+        };
+        write_image("GameMark.png", 57);
+        write_image("GameMark@3x.png", 171);
+        write_image("Icon-120.png", 120);
+        write_image("Screenshot.png", 400);
+        write_image("iTunesArtwork", 1024);
+        std::fs::write(dir.join("iTunesArtwork@2x"), b"invalid image").unwrap();
+
+        let load = || {
+            let data = BundleData::open_host_dir(&dir).unwrap();
+            let (bundle, fs) = Bundle::new_bundle_and_fs_from_host_path(data, true).unwrap();
+            bundle.load_launcher_icon(&fs).unwrap().dimensions()
+        };
+        assert_eq!(load(), (512, 512));
+        std::fs::remove_file(dir.join("iTunesArtwork")).unwrap();
+        assert_eq!(load(), (171, 171));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn declaration(size: &str) -> Dictionary {
         let mut image = Dictionary::new();
         image.insert("UILaunchImageSize".into(), Value::String(size.into()));

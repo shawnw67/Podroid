@@ -107,7 +107,7 @@ fn unpack_file(
 
 /// Where an entry of an IPA goes in the unpacked bundle, if it's included.
 fn bundle_relative_path<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
-    // The artwork is outside the bundle, but it's used for the poster.
+    // Store artwork is outside the bundle and can provide a high-res icon.
     if name == "iTunesArtwork" || name == "iTunesArtwork@2x" {
         return Some(name);
     }

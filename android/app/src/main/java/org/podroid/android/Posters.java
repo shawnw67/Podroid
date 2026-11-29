@@ -24,8 +24,8 @@ import org.json.JSONObject;
 
 /**
  * Posters for the launcher's games: box art from IGDB for the games in
- * [#IGDB], from Wikipedia where a game has an article with one, or from
- * the game's iTunesArtwork. Downloaded posters are kept in Podroid_posters,
+ * [#IGDB] or from Wikipedia where a game has an article with one.
+ * Downloaded posters are kept in Podroid_posters,
  * and games without one are looked up again after a week.
  */
 final class Posters {
@@ -52,8 +52,8 @@ final class Posters {
         IGDB.put("jp.co.capcom.mhp2gwd", "cocpe7");
         IGDB.put("com.rockstargames.gta3vc", "co2lbb");
         IGDB.put("com.ea.nfss2.inc", "co20a7"); // Need for Speed: Shift 2 Unleashed
-        // Inotia 2 (com.com2us.inotia) is left out: its IGDB cover is its
-        // icon, and its iTunesArtwork makes a better poster.
+        // Inotia 2 (com.com2us.inotia) is left out because its IGDB cover
+        // is the game's icon.
     }
 
     /// Wikipedia articles for games whose names don't find them, as
@@ -80,7 +80,14 @@ final class Posters {
     /** A downloaded poster, if there is one. */
     static Bitmap cached(File dir, String bundleId, String name) {
         File file = posterFile(dir, bundleId, name);
-        return file.isFile() ? decode(file, null) : null;
+        if (!file.isFile()) {
+            return null;
+        }
+        try {
+            return BitmapFactory.decodeFile(file.getPath());
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /** Whether to look this game up online (again). */
@@ -206,64 +213,5 @@ final class Posters {
         } finally {
             connection.disconnect();
         }
-    }
-
-    private static Bitmap decode(File file, BitmapFactory.Options options) {
-        try {
-            return BitmapFactory.decodeFile(file.getPath(), options);
-        } catch (Throwable e) {
-            return null;
-        }
-    }
-
-    static Bitmap fromArtwork(String ipaPath) {
-        Bitmap art = readArtwork(ipaPath);
-        if (art == null) {
-            return null;
-        }
-        int longestEdge = Math.max(art.getWidth(), art.getHeight());
-        if (longestEdge <= THUMBNAIL_SIZE) {
-            return art;
-        }
-        float scale = THUMBNAIL_SIZE / (float) longestEdge;
-        return Bitmap.createScaledBitmap(art, Math.max(1, Math.round(art.getWidth() * scale)),
-            Math.max(1, Math.round(art.getHeight() * scale)), true);
-    }
-
-    /// The iTunesArtwork at the root of an IPA (outside its app bundle), if
-    /// it has one. Importing an IPA puts this inside the unpacked bundle.
-    private static Bitmap readArtwork(String ipaPath) {
-        if (ipaPath != null && ipaPath.toLowerCase(Locale.ROOT).endsWith(".app")) {
-            for (String name : new String[]{"iTunesArtwork@2x", "iTunesArtwork"}) {
-                java.io.File file = new java.io.File(ipaPath, name);
-                if (file.isFile() && file.length() <= MAX_DOWNLOAD) {
-                    Bitmap bitmap = BitmapFactory.decodeFile(file.getPath());
-                    if (bitmap != null) {
-                        return bitmap;
-                    }
-                }
-            }
-            return null;
-        }
-        if (ipaPath == null || !ipaPath.toLowerCase(Locale.ROOT).endsWith(".ipa")) {
-            return null;
-        }
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(ipaPath)) {
-            for (String name : new String[]{"iTunesArtwork@2x", "iTunesArtwork"}) {
-                java.util.zip.ZipEntry entry = zip.getEntry(name);
-                if (entry == null || entry.getSize() > MAX_DOWNLOAD) {
-                    continue;
-                }
-                try (InputStream in = zip.getInputStream(entry)) {
-                    Bitmap bitmap = BitmapFactory.decodeStream(in);
-                    if (bitmap != null) {
-                        return bitmap;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            // Not a valid zip; no artwork.
-        }
-        return null;
     }
 }

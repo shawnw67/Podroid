@@ -35,6 +35,52 @@ enum PixelStore {
 const PNG_MAGIC_NUMBER: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
 impl Image {
+    #[cfg(any(target_os = "android", test))]
+    pub(crate) fn encoded_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+        let len = bytes.len().try_into().ok()?;
+        let (mut width, mut height) = (0, 0);
+        let valid = unsafe {
+            stbi_info_from_memory(
+                bytes.as_ptr(),
+                len,
+                &mut width,
+                &mut height,
+                std::ptr::null_mut(),
+            )
+        };
+        (valid != 0 && width > 0 && height > 0).then_some((width as u32, height as u32))
+    }
+
+    /// Box-filter a large image for display in the Android game library.
+    #[cfg(any(target_os = "android", test))]
+    pub(crate) fn reduce_for_icon(mut self, max_edge: u32) -> Self {
+        while self.dimensions.0.max(self.dimensions.1) > max_edge {
+            let (width, height) = self.dimensions;
+            let (new_width, new_height) = (width.div_ceil(2), height.div_ceil(2));
+            let mut pixels = Vec::with_capacity((new_width * new_height * 4) as usize);
+            for y in (0..height).step_by(2) {
+                for x in (0..width).step_by(2) {
+                    let mut totals = [0u32; 4];
+                    let mut count = 0;
+                    for row in y..(y + 2).min(height) {
+                        for col in x..(x + 2).min(width) {
+                            let start = ((row * width + col) * 4) as usize;
+                            for (sum, &channel) in
+                                totals.iter_mut().zip(&self.pixels()[start..start + 4])
+                            {
+                                *sum += u32::from(channel);
+                            }
+                            count += 1;
+                        }
+                    }
+                    pixels.extend(totals.map(|sum| ((sum + count / 2) / count) as u8));
+                }
+            }
+            self = Self::from_pixels(new_width, new_height, pixels);
+        }
+        self
+    }
+
     /// Wrap RGBA8 pixels.
     pub fn from_pixels(width: u32, height: u32, pixels: Vec<u8>) -> Self {
         assert_eq!(pixels.len(), (width * height * 4) as usize);
