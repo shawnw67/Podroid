@@ -363,14 +363,10 @@ pub(super) fn add_perform_request(
     retain(env, target);
     retain(env, argument);
 
+    let due_by = delay.map(|dur| env.game_now() + Duration::from_secs_f64(dur));
     let NSRunLoopHostObject {
         selector_objects, ..
     } = &mut env.objc.borrow_mut::<NSRunLoopHostObject>(run_loop);
-    let due_by = delay.map(|dur| {
-        Instant::now()
-            .checked_add(Duration::from_secs_f64(dur))
-            .unwrap()
-    });
     selector_objects.push_back(ObjectSelectorSource {
         target,
         selector,
@@ -545,6 +541,7 @@ pub fn run_run_loop(
         );
 
         loop {
+            let now = env.game_now();
             let selector_objects = &mut env
                 .objc
                 .borrow_mut::<NSRunLoopHostObject>(run_loop)
@@ -552,7 +549,7 @@ pub fn run_run_loop(
             let to_run = selector_objects
                 .iter()
                 .enumerate()
-                .find(|(_, oss)| oss.due_by.is_none_or(|due_by| Instant::now() >= due_by))
+                .find(|(_, oss)| oss.due_by.is_none_or(|due_by| now >= due_by))
                 .map(|(index, _)| index);
 
             match to_run {
@@ -622,7 +619,9 @@ pub fn run_run_loop(
         }
         let limit = Duration::from_millis(1000 / 60);
         env.objc.borrow_mut::<NSRunLoopHostObject>(run_loop).waiting = true;
-        env.sleep(sleep_until.map_or(limit, |i| i.duration_since(Instant::now()).min(limit)));
+        env.sleep(sleep_until.map_or(limit, |i| {
+            i.saturating_duration_since(env.game_now()).min(limit)
+        }));
         env.objc.borrow_mut::<NSRunLoopHostObject>(run_loop).waiting = false;
 
         if *env

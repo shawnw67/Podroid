@@ -10,6 +10,7 @@ This is **Podroid**, an unofficial fork of [touchHLE](https://github.com/touchHL
 
 ## Building and testing
 
+- Always confirm with the user before building an Android APK and installing it onto a real Android device, in case they have additional changes they want to include in the same build.
 - Test changes on a real Android phone before committing. macOS testing is not required.
 - Before pushing: run `dev-scripts/lint.sh` and `dev-scripts/format.sh --check`. Formatting of C/Objective-C test code must satisfy clang-format (macOS 23, older on Linux/Windows), so keep both in mind.
 - Android: `dev-scripts/build-android-uf.sh` builds a signed APK (package `org.podroid.android`). The person running it enters the keystore password; never store or pass secrets yourself.

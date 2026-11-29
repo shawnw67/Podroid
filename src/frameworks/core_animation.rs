@@ -29,7 +29,6 @@ pub use composition::{
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_foundation::time::CFTimeInterval;
 use crate::Environment;
-use std::time::Instant;
 
 pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     // Core Animation is considered its own framework, but it technically lives
@@ -68,12 +67,8 @@ pub struct ThreadLocalState {
     ca_transaction: ca_transaction::ThreadLocalState,
 }
 
-// This function should call mach_absolute_time() and convert the result into
-// seconds. Since in our implementation, mach_absolute_time() returns, in
-// nanoseconds, Instant::now, we can just do the same in seconds and save
-// the calls to the guest functions.
 pub fn CACurrentMediaTime(env: &mut Environment) -> CFTimeInterval {
-    Instant::now()
+    env.game_now()
         .duration_since(env.startup_time)
         .as_secs_f64()
 }

@@ -60,7 +60,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         selector,
         user_info,
         repeats,
-        due_by: Some(Instant::now().checked_add(rust_interval).unwrap()),
+        due_by: Some(env.game_now().checked_add(rust_interval).unwrap()),
         run_loop: nil,
         is_running_callback: false
     });
@@ -127,7 +127,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     // NSDate*
     let due_by = env.objc.borrow::<NSTimerHostObject>(this).due_by;
     let in_seconds = due_by.map_or(0.0, |due_by| {
-        due_by.saturating_duration_since(Instant::now()).as_secs_f64()
+        due_by.saturating_duration_since(env.game_now()).as_secs_f64()
     });
     msg_class![env; NSDate dateWithTimeIntervalSinceNow:in_seconds]
 }
@@ -214,7 +214,7 @@ pub(super) fn handle_timer(env: &mut Environment, timer: id) -> Option<Instant> 
     // run loop it might still be run.
     let due_by = due_by?;
 
-    let now = Instant::now();
+    let now = env.game_now();
 
     if due_by > now {
         return Some(due_by);
@@ -293,8 +293,9 @@ pub fn set_fire_date(env: &mut Environment, timer: id, fire_date: NSTimeInterval
     // future, which wouldn't fit in an Instant.
     const MAX_DELAY: f64 = 10.0 * 365.0 * 24.0 * 60.0 * 60.0;
     let delay = Duration::from_secs_f64((fire_date - now).clamp(0.0, MAX_DELAY));
+    let due_by = env.game_now() + delay;
     let host_object = env.objc.borrow_mut::<NSTimerHostObject>(timer);
     if host_object.due_by.is_some() {
-        host_object.due_by = Some(Instant::now() + delay);
+        host_object.due_by = Some(due_by);
     }
 }

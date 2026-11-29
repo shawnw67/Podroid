@@ -430,14 +430,14 @@ pub fn post_keyboard_notifications(env: &mut crate::Environment, will_show: bool
     //   UIKeyboardFrameBeginUserInfoKey  — NSValue(CGRect), starting frame
     //   UIKeyboardFrameEndUserInfoKey    — NSValue(CGRect), final frame
     //   UIKeyboardAnimationDurationUserInfoKey — NSNumber, seconds
-    //   UIKeyboardAnimationCurveUserInfoKey    — NSNumber, UIViewAnimationCurve
+    //   UIKeyboardAnimationCurveUserInfoKey — NSNumber, UIViewAnimationCurve
     //
     // Both frames are in *screen* coordinates and describe the keyboard's
     // rectangle at the bottom of the display. Posting an empty dictionary, as
     // this used to do, leaves apps reading a nil frame: Minecraft PE 0.16.2
     // asks for `UIKeyboardFrameBeginUserInfoKey` and, with no frame, never
-    // considers the keyboard visible — so every typed character it receives is
-    // discarded (issue reported for 0.16.2).
+    // considers the keyboard visible — so every typed character it receives
+    // is discarded (issue reported for 0.16.2).
     //
     // https://developer.apple.com/documentation/uikit/uikeyboardframeenduserinfokey
     let screen: crate::objc::id = msg_class![env; UIScreen mainScreen];

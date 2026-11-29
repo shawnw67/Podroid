@@ -116,7 +116,7 @@ fn scan_apps(apps_dir: &Path, icons_dir: &Path, languages: &[String]) -> String 
     };
     let mut paths: Vec<_> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension() == Some(OsStr::new("app")))
+        .filter(|path| path.extension() == Some(OsStr::new("app")) && path.is_dir())
         .collect();
     paths.sort();
 
@@ -147,7 +147,7 @@ fn scan_app(
     index: usize,
     languages: &[String],
 ) -> Option<(String, String)> {
-    let (bundle, fs) = BundleData::open_any(path)
+    let (bundle, fs) = BundleData::open_host_dir(path)
         .and_then(|data| Bundle::new_bundle_and_fs_from_host_path(data, true))
         .ok()?;
     let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
@@ -302,4 +302,106 @@ pub extern "system" fn Java_org_podroid_android_MainActivity_nativeMarkAudioNois
     _this: jobject,
 ) {
     crate::audio::sound_trace::request_capture();
+}
+
+static GAME_MENU_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GAME_SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HeldControl {
+    Button(sdl2::controller::Button),
+    Trigger(sdl2::controller::Axis),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum GameInput {
+    Touch(crate::window::Coords),
+    Controller(u32, HeldControl),
+}
+
+struct InputLatch {
+    last: Option<GameInput>,
+    held: Option<GameInput>,
+}
+
+static GAME_INPUT: std::sync::Mutex<InputLatch> = std::sync::Mutex::new(InputLatch {
+    last: None,
+    held: None,
+});
+
+pub(crate) fn remember_game_input(input: GameInput) {
+    GAME_INPUT.lock().unwrap().last = Some(input);
+}
+
+pub(crate) fn held_game_input() -> Option<GameInput> {
+    GAME_INPUT.lock().unwrap().held
+}
+
+pub(crate) fn forget_game_controller(id: u32) {
+    let mut input = GAME_INPUT.lock().unwrap();
+    if matches!(input.last, Some(GameInput::Controller(which, _)) if which == id) {
+        input.last = None;
+    }
+    if matches!(input.held, Some(GameInput::Controller(which, _)) if which == id) {
+        input.held = None;
+    }
+}
+
+pub(crate) fn game_menu_paused() -> bool {
+    GAME_MENU_PAUSED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub(crate) fn game_speed() -> u32 {
+    GAME_SPEED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_podroid_android_MainActivity_nativeHeldGameInputState(
+    _env: *mut JNIEnv,
+    _this: jobject,
+) -> c_int {
+    match GAME_INPUT.lock().unwrap().held {
+        None => 0,
+        Some(GameInput::Touch(_)) => 1,
+        Some(GameInput::Controller(_, _)) => 2,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_podroid_android_MainActivity_nativeToggleHeldGameInput(
+    _env: *mut JNIEnv,
+    _this: jobject,
+) -> c_int {
+    let mut input = GAME_INPUT.lock().unwrap();
+    if input.held.take().is_some() {
+        return 3;
+    }
+    input.held = input.last;
+    match input.held {
+        None => 0,
+        Some(GameInput::Touch(_)) => 1,
+        Some(GameInput::Controller(_, _)) => 2,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_podroid_android_MainActivity_nativeClearGameInput(
+    _env: *mut JNIEnv,
+    _this: jobject,
+) {
+    *GAME_INPUT.lock().unwrap() = InputLatch {
+        last: None,
+        held: None,
+    };
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_podroid_android_MainActivity_nativeSetGameMenu(
+    _env: *mut JNIEnv,
+    _this: jobject,
+    paused: u8,
+    fast_forward: u8,
+) {
+    use std::sync::atomic::Ordering;
+    GAME_SPEED.store(if fast_forward != 0 { 2 } else { 1 }, Ordering::Relaxed);
+    GAME_MENU_PAUSED.store(paused != 0, Ordering::Release);
 }

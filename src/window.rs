@@ -283,12 +283,21 @@ fn make_current_or_warn(window: &sdl2::video::Window, gl_ctx: &GLContext) {
     }
 }
 
+#[cfg(target_os = "android")]
+use crate::android_launcher::{GameInput, HeldControl};
+
+/// This ID only occurs in events injected into our own input translation.
+#[cfg(target_os = "android")]
+const MENU_CONTROLLER_ID: u32 = u32::MAX;
+
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum FingerId {
     Mouse,
     Touch(i64),
     VirtualCursor,
     ButtonToTouch(crate::options::Button),
+    #[cfg(target_os = "android")]
+    MenuHold,
     StickToTouch,
     RightStickToTouch,
     DpadToTouch,
@@ -399,6 +408,10 @@ fn discard_paused_input(queue: &mut VecDeque<Event>, count: usize) {
     for event in queue.drain(..count) {
         if let Event::TouchesUp(points) = event {
             releases.extend(points.into_iter().filter(|(id, _)| {
+                #[cfg(target_os = "android")]
+                if matches!(id, FingerId::MenuHold) {
+                    return true;
+                }
                 matches!(
                     id,
                     FingerId::VirtualCursor
@@ -563,6 +576,10 @@ pub struct Window {
     controller_input_focused: bool,
     controller_touches: HashMap<FingerId, Coords>,
     held_buttons: std::collections::HashSet<(u32, crate::options::Button)>,
+    #[cfg(target_os = "android")]
+    menu_controller_hold: Option<HeldControl>,
+    #[cfg(target_os = "android")]
+    pressed_menu_triggers: std::collections::HashSet<(u32, sdl2::controller::Axis)>,
     _sensor_ctx: sdl2::SensorSubsystem,
     accelerometer: Option<sdl2::sensor::Sensor>,
     virtual_cursor_last: Option<(f32, f32, bool, bool)>,
@@ -595,6 +612,11 @@ impl Window {
             )));
         }
         self.held_buttons.clear();
+        #[cfg(target_os = "android")]
+        {
+            self.menu_controller_hold = None;
+            self.pressed_menu_triggers.clear();
+        }
         self.stick_active = false;
         self.right_stick_active = false;
         self.right_swipe_position = None;
@@ -627,7 +649,8 @@ impl Window {
     /// Stick axes use the supplied deadzone; triggers retain their full range.
     pub fn controller_snapshots(&self, deadzone: f32) -> Vec<ControllerSnapshot> {
         use sdl2::controller::{Axis, Button};
-        self.controllers
+        let snapshots: Vec<ControllerSnapshot> = self
+            .controllers
             .iter()
             .filter(|c| c.attached())
             .map(|c| ControllerSnapshot {
@@ -677,7 +700,30 @@ impl Window {
                 .collect(),
             })
             .map(|snapshot| snapshot.with_focus(self.controller_input_focused))
-            .collect()
+            .collect();
+        #[cfg(target_os = "android")]
+        let snapshots = {
+            let mut snapshots = snapshots;
+            if let Some(GameInput::Controller(id, control)) =
+                crate::android_launcher::held_game_input().filter(|_| self.controller_input_focused)
+            {
+                if let Some(player) = snapshots
+                    .iter_mut()
+                    .find(|controller| controller.instance_id == id)
+                {
+                    match control {
+                        HeldControl::Button(button) if !player.buttons.contains(&button) => {
+                            player.buttons.push(button);
+                        }
+                        HeldControl::Trigger(Axis::TriggerLeft) => player.axes[4] = 1.0,
+                        HeldControl::Trigger(Axis::TriggerRight) => player.axes[5] = 1.0,
+                        _ => {}
+                    }
+                }
+            }
+            snapshots
+        };
+        snapshots
     }
 
     /// Returns [true] if touchHLE is running on a device where we should always
@@ -911,6 +957,10 @@ impl Window {
             controller_input_focused: true,
             controller_touches: HashMap::new(),
             held_buttons: std::collections::HashSet::new(),
+            #[cfg(target_os = "android")]
+            menu_controller_hold: None,
+            #[cfg(target_os = "android")]
+            pressed_menu_triggers: std::collections::HashSet::new(),
             _sensor_ctx: sensor_ctx,
             accelerometer,
             virtual_cursor_last: None,
@@ -947,6 +997,69 @@ impl Window {
         }
 
         window
+    }
+
+    #[cfg(target_os = "android")]
+    fn apply_menu_hold(&mut self) -> [Option<sdl2::event::Event>; 2] {
+        use sdl2::event::Event as E;
+        let input =
+            crate::android_launcher::held_game_input().filter(|_| self.controller_input_focused);
+        let touch = match input {
+            Some(GameInput::Touch(coords)) => Some(coords),
+            _ => None,
+        };
+        let previous_touch = self.controller_touches.get(&FingerId::MenuHold).copied();
+        let event = match (previous_touch, touch) {
+            (None, Some(coords)) => Some(Event::TouchesDown(HashMap::from([(
+                FingerId::MenuHold,
+                coords,
+            )]))),
+            (Some(coords), None) => Some(Event::TouchesUp(HashMap::from([(
+                FingerId::MenuHold,
+                coords,
+            )]))),
+            (Some(previous), Some(coords)) if previous != coords => Some(Event::TouchesMove(
+                HashMap::from([(FingerId::MenuHold, coords)]),
+            )),
+            _ => None,
+        };
+        if let Some(event) = event {
+            self.event_queue.push_back(event);
+            self.track_controller_touch();
+        }
+
+        let requested = match input {
+            Some(GameInput::Controller(_, control)) if !self.native_controller_input => {
+                Some(control)
+            }
+            _ => None,
+        };
+        let old = std::mem::replace(&mut self.menu_controller_hold, requested);
+        if old == requested {
+            return [None, None];
+        }
+        let event = |control, pressed| match control {
+            HeldControl::Button(button) if pressed => E::ControllerButtonDown {
+                timestamp: 0,
+                which: MENU_CONTROLLER_ID,
+                button,
+            },
+            HeldControl::Button(button) => E::ControllerButtonUp {
+                timestamp: 0,
+                which: MENU_CONTROLLER_ID,
+                button,
+            },
+            HeldControl::Trigger(axis) => E::ControllerAxisMotion {
+                timestamp: 0,
+                which: MENU_CONTROLLER_ID,
+                axis,
+                value: if pressed { i16::MAX } else { 0 },
+            },
+        };
+        [
+            old.map(|control| event(control, false)),
+            requested.map(|control| event(control, true)),
+        ]
     }
 
     /// Poll for events from the OS. This needs to be done reasonably often
@@ -1024,6 +1137,10 @@ impl Window {
             (screen_width as f32 * x, screen_height as f32 * y)
         }
 
+        #[cfg(target_os = "android")]
+        let mut injected = self.apply_menu_hold().into_iter().flatten();
+        #[cfg(not(target_os = "android"))]
+        let mut injected = std::iter::empty::<sdl2::event::Event>();
         let mut controller_updated = false;
         // event_pump doesn't have a method to peek on events
         // so, we keep track of an unconsumed one from a previous loop iteration
@@ -1031,7 +1148,9 @@ impl Window {
         let mut previous_event: Option<sdl2::event::Event> = None;
         while self.enable_event_polling {
             use sdl2::event::Event as E;
-            let event = if let Some(e) = previous_event.take() {
+            let event = if let Some(e) = injected.next() {
+                e
+            } else if let Some(e) = previous_event.take() {
                 match e {
                     E::Unknown { .. } => (),
                     _ => log_dbg!("Consuming previous event: {:?}", e),
@@ -1124,6 +1243,16 @@ impl Window {
                 E::ControllerButtonUp { button, which, .. }
                 | E::ControllerButtonDown { button, which, .. } => {
                     controller_updated = true;
+                    #[cfg(target_os = "android")]
+                    if which != MENU_CONTROLLER_ID
+                        && self.controller_input_focused
+                        && matches!(event, E::ControllerButtonDown { .. })
+                    {
+                        crate::android_launcher::remember_game_input(GameInput::Controller(
+                            which,
+                            HeldControl::Button(button),
+                        ));
+                    }
                     let Some(button) = translate_button(button) else {
                         continue;
                     };
@@ -1222,6 +1351,27 @@ impl Window {
                     axis, value, which, ..
                 } => {
                     controller_updated = true;
+                    #[cfg(target_os = "android")]
+                    if which != MENU_CONTROLLER_ID
+                        && self.controller_input_focused
+                        && matches!(
+                            axis,
+                            sdl2::controller::Axis::TriggerLeft
+                                | sdl2::controller::Axis::TriggerRight
+                        )
+                    {
+                        let key = (which, axis);
+                        let was_pressed = self.pressed_menu_triggers.contains(&key);
+                        if trigger_pressed(value, was_pressed) {
+                            if self.pressed_menu_triggers.insert(key) {
+                                crate::android_launcher::remember_game_input(
+                                    GameInput::Controller(which, HeldControl::Trigger(axis)),
+                                );
+                            }
+                        } else {
+                            self.pressed_menu_triggers.remove(&key);
+                        }
+                    }
                     if self.native_controller_input || !self.controller_input_focused {
                         continue;
                     }
@@ -1456,6 +1606,8 @@ impl Window {
                     let curr_timestamp = timestamp;
                     let abs_coords = finger_absolute_coords(self, (x, y));
                     let coords = transform_input_coords(self, abs_coords, false);
+                    #[cfg(target_os = "android")]
+                    let mut last_touch = coords;
                     log_dbg!("Finger event x {}, y {}, coords {:?}", x, y, coords);
                     let mut map = HashMap::from([(FingerId::Touch(finger_id), coords)]);
                     while let Some(next) = self.event_pump.poll_event() {
@@ -1487,6 +1639,10 @@ impl Window {
                             } if timestamp == curr_timestamp && next.is_same_kind_as(&event) => {
                                 let abs_coords = finger_absolute_coords(self, (x, y));
                                 let coords = transform_input_coords(self, abs_coords, false);
+                                #[cfg(target_os = "android")]
+                                {
+                                    last_touch = coords;
+                                }
                                 map.insert(FingerId::Touch(finger_id), coords);
                             }
                             E::MultiGesture { timestamp, .. } if timestamp == curr_timestamp => {
@@ -1502,6 +1658,10 @@ impl Window {
                                 break;
                             }
                         }
+                    }
+                    #[cfg(target_os = "android")]
+                    if self.controller_input_focused {
+                        crate::android_launcher::remember_game_input(GameInput::Touch(last_touch));
                     }
                     log_dbg!("Finishing multi-touch for {:?} with {:?}", event, map);
                     match event {
@@ -1681,6 +1841,12 @@ impl Window {
         self.controllers.push(controller);
     }
     fn controller_removed(&mut self, instance_id: u32) {
+        #[cfg(target_os = "android")]
+        {
+            crate::android_launcher::forget_game_controller(instance_id);
+            self.pressed_menu_triggers
+                .retain(|(which, _)| *which != instance_id);
+        }
         self.release_controller_touches();
         let Some(idx) = self
             .controllers
@@ -1937,6 +2103,8 @@ impl Window {
         }
         let (mut x, mut y) = (0.0, 0.0);
         let mut pressed = false;
+        #[cfg(target_os = "android")]
+        let held_input = crate::android_launcher::held_game_input();
         for controller in &self.controllers {
             use sdl2::controller::{Axis, Button};
             let (x_axis, y_axis, button1, button2) = if left {
@@ -1965,8 +2133,18 @@ impl Window {
                     .contains_key(&crate::options::Button::RightShoulder),
                 _ => false,
             };
-            pressed |= !mapped(button1) && controller.button(button1);
-            pressed |= !mapped(button2) && controller.button(button2);
+            let is_pressed = |button| {
+                #[cfg(target_os = "android")]
+                if matches!(held_input,
+                    Some(GameInput::Controller(id, HeldControl::Button(held)))
+                        if id == controller.instance_id() && held == button)
+                {
+                    return true;
+                }
+                controller.button(button)
+            };
+            pressed |= !mapped(button1) && is_pressed(button1);
+            pressed |= !mapped(button2) && is_pressed(button2);
         }
         let (x, y) = (x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0));
 

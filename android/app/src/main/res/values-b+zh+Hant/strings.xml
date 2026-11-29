@@ -63,7 +63,6 @@
 
     <string name="mark_noise">記錄雜音</string>
     <string name="noise_marked">已標記，請繼續遊戲幾秒後再結束並分享報告。</string>
-    <string name="back_again_to_exit">再按一次返回鍵結束遊戲，回到主畫面</string>
 
     <string name="delete_title">刪除「%1$s」？</string>
     <string name="delete_message">會刪除遊戲檔案，存檔會保留。</string>
@@ -217,12 +216,6 @@
         <item>已破關</item>
         <item>擱置</item>
     </string-array>
-    <string name="unpack_old_title">要解壓遊戲嗎?</string>
-    <string name="unpack_old_confirm">解壓</string>
-    <plurals name="unpack_old_message">
-        <item quantity="one">遊戲現在從解壓後的檔案執行,不再使用 IPA。有 %1$d 個遊戲需要解壓,完成後會刪除本應用程式目錄裡的 IPA。解壓之前,這些遊戲不會出現在清單中。</item>
-        <item quantity="other">遊戲現在從解壓後的檔案執行,不再使用 IPA。有 %1$d 個遊戲需要解壓,完成後會刪除本應用程式目錄裡的 IPA。解壓之前,這些遊戲不會出現在清單中。</item>
-    </plurals>
     <string name="library_title">遊戲庫</string>
     <string name="library_search">搜尋遊戲</string>
     <string name="library_filters">篩選和排序</string>
@@ -233,4 +226,33 @@
     <string name="game_settings_favorite">收藏</string>
     <string name="game_settings_saves">存檔</string>
     <string name="game_settings_manage">管理遊戲</string>
+
+    <string name="pause_resume">繼續遊戲</string>
+    <string name="pause_status_paused">已暫停</string>
+    <string name="pause_state_off">未開啟</string>
+    <string name="pause_hold_touch_short">已保持觸摸</string>
+    <string name="pause_hold_button_short">已保持按鍵</string>
+    <string name="pause_quit">返回遊戲庫</string>
+    <string name="pause_fast_forward">快轉</string>
+    <string name="pause_speed_fast">快轉已開啟 · 2 倍</string>
+    <string name="pause_speed_normal">已恢復正常速度</string>
+    <string name="pause_hold_buttons">按鍵保持</string>
+    <string name="pause_held_last_touch">已保持上次觸摸位置</string>
+    <string name="pause_held_last_button">已保持上次手把按鍵</string>
+    <string name="pause_released_input">已放開保持的輸入</string>
+    <string name="pause_hold_no_input">請先觸摸遊戲畫面，或按一下手把。</string>
+    <string name="pause_screenshot">螢幕截圖</string>
+    <string name="pause_capture_pending">正在擷取遊戲畫面…</string>
+    <string name="pause_capture_failed">無法擷取遊戲畫面。</string>
+    <string name="pause_screenshot_saved">截圖已儲存到 Pictures/Podroid</string>
+    <string name="pause_report">傳送問題日誌</string>
+    <string name="pause_no_log">找不到這款遊戲的近期日誌。</string>
+    <string name="pause_report_description">發生了什麼？可以怎樣重現？</string>
+    <string name="pause_report_to">準備傳送到 %1$s。寄出前請核對附件。</string>
+    <string name="pause_preview_log">預覽日誌</string>
+    <string name="pause_open_email">開啟郵件草稿</string>
+    <string name="pause_report_failed">無法產生問題報告。</string>
+    <string name="pause_report_no_mail">找不到郵件應用程式。可以複製 %1$s 並分享附件。</string>
+    <string name="pause_copy_email">複製地址並分享</string>
+    <string name="pause_attach_screenshot">附上遊戲截圖</string>
 </resources>

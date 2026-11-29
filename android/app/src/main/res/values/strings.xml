@@ -69,7 +69,6 @@
     <!-- In the game (MainActivity) -->
     <string name="mark_noise">Mark noise</string>
     <string name="noise_marked">Marked. Keep playing for a few seconds before quitting and sharing the report.</string>
-    <string name="back_again_to_exit">Press back again to quit the game and return to the launcher</string>
 
     <!-- Deleting, logs, copyright -->
     <string name="delete_title">Delete “%1$s”?</string>
@@ -237,12 +236,6 @@
         <item>Completed</item>
         <item>On hold</item>
     </string-array>
-    <string name="unpack_old_title">Unpack games?</string>
-    <string name="unpack_old_confirm">Unpack</string>
-    <plurals name="unpack_old_message">
-        <item quantity="one">Games now run from unpacked files instead of IPAs. %1$d game needs unpacking. Its IPA in this app’s folder is then deleted, and it won’t appear in the list until it’s unpacked.</item>
-        <item quantity="other">Games now run from unpacked files instead of IPAs. %1$d games need unpacking. Their IPAs in this app’s folder are then deleted, and they won’t appear in the list until they’re unpacked.</item>
-    </plurals>
     <string name="library_title">Library</string>
     <string name="library_search">Search games</string>
     <string name="library_filters">Filter and sort games</string>
@@ -253,4 +246,33 @@
     <string name="game_settings_favorite">Favorite</string>
     <string name="game_settings_saves">Saves</string>
     <string name="game_settings_manage">Manage game</string>
+
+    <string name="pause_resume">Resume game</string>
+    <string name="pause_status_paused">Paused</string>
+    <string name="pause_state_off">Off</string>
+    <string name="pause_hold_touch_short">Touch held</string>
+    <string name="pause_hold_button_short">Button held</string>
+    <string name="pause_quit">Game library</string>
+    <string name="pause_fast_forward">Fast forward</string>
+    <string name="pause_speed_fast">Fast forward on · 2×</string>
+    <string name="pause_speed_normal">Normal speed</string>
+    <string name="pause_hold_buttons">Hold buttons</string>
+    <string name="pause_held_last_touch">Holding the last touch position</string>
+    <string name="pause_held_last_button">Holding the last controller button</string>
+    <string name="pause_released_input">Held input released</string>
+    <string name="pause_hold_no_input">Touch the game or press a controller button first.</string>
+    <string name="pause_screenshot">Screenshot</string>
+    <string name="pause_capture_pending">Capturing game frame…</string>
+    <string name="pause_capture_failed">Could not capture the game screen.</string>
+    <string name="pause_screenshot_saved">Saved to Pictures/Podroid</string>
+    <string name="pause_report">Send problem log</string>
+    <string name="pause_no_log">No recent log for this game.</string>
+    <string name="pause_report_description">What happened? How can it be reproduced?</string>
+    <string name="pause_report_to">Email a log to %1$s. Review the attachments before sending.</string>
+    <string name="pause_preview_log">Preview log</string>
+    <string name="pause_open_email">Open email draft</string>
+    <string name="pause_report_failed">Could not prepare the report.</string>
+    <string name="pause_report_no_mail">No email app is available. Copy %1$s and share the attachments.</string>
+    <string name="pause_copy_email">Copy address and share</string>
+    <string name="pause_attach_screenshot">Attach game screenshot</string>
 </resources>

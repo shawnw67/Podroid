@@ -141,8 +141,13 @@ final class Posters {
             File tmp = new File(dir, key + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(bytes);
+            } catch (Exception e) {
+                tmp.delete();
+                throw e;
             }
-            tmp.renameTo(posterFile(dir, bundleId, name));
+            if (!tmp.renameTo(posterFile(dir, bundleId, name))) {
+                tmp.delete();
+            }
             new File(dir, key + ".none").delete();
             return bitmap;
         } catch (Exception e) {
@@ -182,6 +187,9 @@ final class Posters {
             + "&pithumbsize=" + THUMBNAIL_SIZE + "&pilicense=any&redirects=1&titles="
             + URLEncoder.encode(title, "UTF-8"), userAgent);
         JSONObject pages = result.getJSONObject("query").getJSONObject("pages");
+        if (!pages.keys().hasNext()) {
+            return null;
+        }
         JSONObject page = pages.getJSONObject(pages.keys().next());
         JSONObject thumbnail = page.optJSONObject("thumbnail");
         return thumbnail != null ? thumbnail.getString("source") : null;

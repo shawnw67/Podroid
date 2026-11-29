@@ -63,7 +63,6 @@
 
     <string name="mark_noise">ノイズをマーク</string>
     <string name="noise_marked">マークしました。数秒プレイを続けてから終了し、レポートを共有してください。</string>
-    <string name="back_again_to_exit">もう一度戻るとゲームを終了してメイン画面に戻ります</string>
 
     <string name="delete_title">「%1$s」を削除しますか？</string>
     <string name="delete_message">ゲームのファイルは削除され、セーブは残ります。</string>
@@ -217,12 +216,6 @@
         <item>クリア済み</item>
         <item>中断</item>
     </string-array>
-    <string name="unpack_old_title">ゲームを展開しますか?</string>
-    <string name="unpack_old_confirm">展開</string>
-    <plurals name="unpack_old_message">
-        <item quantity="one">ゲームは IPA ではなく、展開したファイルから実行するようになりました。%1$d 個のゲームを展開すると、このアプリのフォルダ内の IPA は削除されます。展開するまで一覧には表示されません。</item>
-        <item quantity="other">ゲームは IPA ではなく、展開したファイルから実行するようになりました。%1$d 個のゲームを展開すると、このアプリのフォルダ内の IPA は削除されます。展開するまで一覧には表示されません。</item>
-    </plurals>
     <string name="library_title">ライブラリ</string>
     <string name="library_search">ゲームを検索</string>
     <string name="library_filters">絞り込みと並べ替え</string>
@@ -233,4 +226,33 @@
     <string name="game_settings_favorite">お気に入り</string>
     <string name="game_settings_saves">セーブデータ</string>
     <string name="game_settings_manage">ゲームの管理</string>
+
+    <string name="pause_resume">ゲームに戻る</string>
+    <string name="pause_status_paused">一時停止中</string>
+    <string name="pause_state_off">オフ</string>
+    <string name="pause_hold_touch_short">タッチ保持中</string>
+    <string name="pause_hold_button_short">ボタン保持中</string>
+    <string name="pause_quit">ゲームライブラリ</string>
+    <string name="pause_fast_forward">早送り</string>
+    <string name="pause_speed_fast">早送りオン · 2 倍</string>
+    <string name="pause_speed_normal">通常速度に戻しました</string>
+    <string name="pause_hold_buttons">ボタン長押し</string>
+    <string name="pause_held_last_touch">最後に触れた位置を保持しました</string>
+    <string name="pause_held_last_button">最後に押したボタンを保持しました</string>
+    <string name="pause_released_input">入力の保持を解除しました</string>
+    <string name="pause_hold_no_input">ゲーム画面に触れるか、コントローラーのボタンを押してください。</string>
+    <string name="pause_screenshot">スクリーンショット</string>
+    <string name="pause_capture_pending">ゲーム画面を取得中…</string>
+    <string name="pause_capture_failed">ゲーム画面を取得できませんでした。</string>
+    <string name="pause_screenshot_saved">Pictures/Podroid に保存しました</string>
+    <string name="pause_report">問題のログを送信</string>
+    <string name="pause_no_log">このゲームの最近のログが見つかりません。</string>
+    <string name="pause_report_description">何が起きましたか？再現手順を記入してください。</string>
+    <string name="pause_report_to">%1$s にログをメールします。送信前に添付を確認してください。</string>
+    <string name="pause_preview_log">ログを確認</string>
+    <string name="pause_open_email">メールの下書きを開く</string>
+    <string name="pause_report_failed">問題レポートを作成できませんでした。</string>
+    <string name="pause_report_no_mail">メールアプリがありません。%1$s をコピーして添付を共有できます。</string>
+    <string name="pause_copy_email">アドレスをコピーして共有</string>
+    <string name="pause_attach_screenshot">ゲームのスクリーンショットを添付</string>
 </resources>

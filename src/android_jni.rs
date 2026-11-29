@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn resolves_through_the_function_table() {
-        let want = some_jni_fn as usize as *mut c_void;
+        let want = some_jni_fn as *const () as usize as *mut c_void;
         // Slot 0 deliberately left null, slot 1 populated: `FindClass`-style
         // indices are never the first entry (slots 0-3 are reserved).
         let mut table = [std::ptr::null_mut::<c_void>(), want];
@@ -120,7 +120,7 @@ mod tests {
         let mut null_table: *mut c_void = std::ptr::null_mut();
         let null_env = &mut null_table as *mut *mut c_void as *mut c_void;
         assert_eq!(unsafe { table_slot(null_env, 0) }, None);
-        assert_eq!(unsafe { table_fn::<unsafe extern "C" fn()>(env, 0) }, None);
+        assert!(unsafe { table_fn::<unsafe extern "C" fn()>(env, 0) }.is_none());
     }
 
     /// The regression this module exists for: indexing the `JNIEnv` struct
@@ -130,7 +130,7 @@ mod tests {
     /// walk finds the real function.
     #[test]
     fn indexing_the_env_struct_is_not_indexing_the_table() {
-        let want = some_jni_fn as usize as *mut c_void;
+        let want = some_jni_fn as *const () as usize as *mut c_void;
         // env_struct[0] = &table, env_struct[1..] = zeros (heap padding).
         let mut env_words = [std::ptr::null_mut::<c_void>(); 8];
         let mut table = [std::ptr::null_mut::<c_void>(), want];

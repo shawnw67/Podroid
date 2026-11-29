@@ -97,11 +97,43 @@ impl std::fmt::Debug for Thread {
 /// scheduling purposes (see [Environment::run]).
 const HOST_CALL_TICKS: u64 = 1_000;
 
+/// Monotonic guest time, independent of changes in pause state and speed.
+struct GameClock {
+    host_anchor: Instant,
+    guest_anchor: Instant,
+    rate: u32,
+}
+
+impl GameClock {
+    fn new(now: Instant) -> Self {
+        Self {
+            host_anchor: now,
+            guest_anchor: now,
+            rate: 1,
+        }
+    }
+
+    fn now(&self) -> Instant {
+        self.guest_anchor + self.host_anchor.elapsed() * self.rate
+    }
+
+    #[cfg(target_os = "android")]
+    fn set_rate(&mut self, rate: u32) {
+        if self.rate != rate {
+            let now = Instant::now();
+            self.guest_anchor += (now - self.host_anchor) * self.rate;
+            self.host_anchor = now;
+            self.rate = rate;
+        }
+    }
+}
+
 /// The struct containing the entire emulator state. Methods are provided for
 /// execution and management of threads.
 pub struct Environment {
     /// Reference point for various timing functions.
     pub startup_time: Instant,
+    game_clock: GameClock,
     pub bundle: NullableBox<bundle::Bundle>,
     pub fs: NullableBox<fs::Fs>,
     /// The window is only absent when running in headless mode.
@@ -767,6 +799,7 @@ impl Environment {
 
         let mut env = Environment {
             startup_time,
+            game_clock: GameClock::new(startup_time),
             bundle: NullableBox::new(bundle),
             fs: NullableBox::new(fs),
             window,
@@ -894,6 +927,7 @@ impl Environment {
 
         let mut env = Environment {
             startup_time,
+            game_clock: GameClock::new(startup_time),
             bundle: NullableBox::new(bundle),
             fs: NullableBox::new(fs),
             window,
@@ -956,6 +990,7 @@ impl Environment {
     unsafe fn new_fake() -> Self {
         Self {
             startup_time: Instant::now(),
+            game_clock: GameClock::new(Instant::now()),
             bundle: NullableBox::null(),
             fs: NullableBox::null(),
             window: None,
@@ -1225,6 +1260,24 @@ impl Environment {
         &mut self.threads[self.current_thread].framework_state
     }
 
+    pub(crate) fn game_now(&self) -> Instant {
+        self.game_clock.now()
+    }
+
+    #[cfg(target_os = "android")]
+    fn handle_game_menu(&mut self) {
+        if crate::android_launcher::game_menu_paused() {
+            self.game_clock.set_rate(0);
+            crate::audio::openal::pause_all_devices();
+            while crate::android_launcher::game_menu_paused() {
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            crate::audio::openal::resume_all_devices();
+        }
+        self.game_clock
+            .set_rate(crate::android_launcher::game_speed());
+    }
+
     /// Put the current thread to sleep for some duration, running other threads
     /// in the meantime as appropriate. Functions that call sleep right before
     /// they return back to the main run loop ([Environment::run]) should set
@@ -1235,7 +1288,7 @@ impl Environment {
             self.current_thread,
             duration
         );
-        let until = Instant::now().checked_add(duration).unwrap();
+        let until = self.game_now().checked_add(duration).unwrap();
         self.yield_thread(ThreadBlock::Sleeping(until));
     }
 
@@ -1424,7 +1477,7 @@ impl Environment {
             match self.threads[0].blocked_by {
                 ThreadBlock::NotBlocked => {}
                 ThreadBlock::Sleeping(until) => {
-                    let duration = until.duration_since(Instant::now());
+                    let duration = until.saturating_duration_since(self.game_now());
                     std::thread::sleep(duration);
                 }
                 _ => {
@@ -1873,6 +1926,9 @@ impl Environment {
         // we make sure that this works by immediately fufilling conditions
         // (relocking mutexes, decrementing semaphores, etc.)!
         loop {
+            #[cfg(target_os = "android")]
+            self.handle_game_menu();
+            let now = self.game_now();
             // Try to find a new thread to execute, starting with the thread
             // following the one currently executing.
             let mut next_awakening: Option<Instant> = None;
@@ -1886,7 +1942,7 @@ impl Environment {
                 }
                 match candidate.blocked_by {
                     ThreadBlock::Sleeping(sleeping_until) => {
-                        if sleeping_until <= Instant::now() {
+                        if sleeping_until <= now {
                             log_dbg!("Thread {} finished sleeping.", thread_id);
                             candidate.blocked_by = ThreadBlock::NotBlocked;
                             return thread_id;
@@ -2036,7 +2092,10 @@ impl Environment {
             // All suitable threads are blocked and at least one is asleep.
             // Sleep until one of them wakes up.
             if let Some(next_awakening) = next_awakening {
-                let duration = next_awakening.duration_since(Instant::now());
+                let duration = next_awakening.saturating_duration_since(self.game_now())
+                    / self.game_clock.rate;
+                #[cfg(target_os = "android")]
+                let duration = duration.min(Duration::from_millis(16));
                 log_dbg!("All threads blocked/asleep, sleeping for {:?}.", duration);
                 std::thread::sleep(duration);
                 // Try again, there should be some thread awake now (or

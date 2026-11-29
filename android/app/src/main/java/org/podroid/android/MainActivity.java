@@ -17,6 +17,7 @@ import android.os.SystemClock;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
@@ -27,6 +28,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 
 import java.io.File;
+import java.util.HashSet;
 
 import org.libsdl.app.SDLActivity;
 
@@ -48,6 +50,40 @@ public class MainActivity extends SDLActivity {
     public static final String EXTRA_ARGS = "org.podroid.android.ARGS";
     /** The game's key in the launcher's library, for counting play time. */
     public static final String EXTRA_LIBRARY_KEY = "org.podroid.android.LIBRARY_KEY";
+    static final String EXTRA_GAME_NAME = "org.podroid.android.GAME_NAME";
+    static final String EXTRA_GAME_BUNDLE = "org.podroid.android.GAME_BUNDLE";
+
+    private final HashSet<Long> gameControllerKeys = new HashSet<>();
+    private GameMenu gameMenu;
+    private boolean fastForward;
+
+    private native void nativeSetGameMenu(boolean paused, boolean fastForward);
+    private native void nativeClearGameInput();
+    native int nativeHeldGameInputState();
+    native int nativeToggleHeldGameInput();
+
+    void updateGameMenuState(boolean paused) {
+        nativeSetGameMenu(paused, fastForward);
+    }
+
+    void toggleGameSpeed() {
+        fastForward = !fastForward;
+        updateGameMenuState(gameMenu.isOpen());
+        Toast.makeText(this, fastForward ? R.string.pause_speed_fast : R.string.pause_speed_normal,
+            Toast.LENGTH_SHORT).show();
+    }
+
+    boolean isFastForward() {
+        return fastForward;
+    }
+
+    String gameName() {
+        return getIntent().getStringExtra(EXTRA_GAME_NAME);
+    }
+
+    String gameBundleId() {
+        return getIntent().getStringExtra(EXTRA_GAME_BUNDLE);
+    }
 
     /// When the game last came to the foreground, or 0 while it's not there.
     private long resumedAt;
@@ -92,6 +128,9 @@ public class MainActivity extends SDLActivity {
             return;
         }
         hideSystemBars();
+        if (mLayout != null && mSurface != null) {
+            gameMenu = new GameMenu(this, mLayout, mSurface);
+        }
         installNoiseMarker();
         acquireMulticastLock();
     }
@@ -157,7 +196,7 @@ public class MainActivity extends SDLActivity {
     // Window::new in src/window.rs for why), so SDL doesn't hide the status
     // and navigation bars. Do it here instead, the same way SDL would.
     @SuppressWarnings("deprecation")
-    private void hideSystemBars() {
+    void hideSystemBars() {
         try {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             getWindow().getDecorView().setSystemUiVisibility(
@@ -179,6 +218,9 @@ public class MainActivity extends SDLActivity {
             return;
         }
         resumedAt = SystemClock.elapsedRealtime();
+        if (gameMenu != null && gameMenu.isOpen()) {
+            updateGameMenuState(true);
+        }
         hideSystemBars();
         // Started while touchHLE is in the foreground, since Android doesn't
         // allow starting foreground services from the background.
@@ -206,11 +248,19 @@ public class MainActivity extends SDLActivity {
                 (SystemClock.elapsedRealtime() - resumedAt) / 1000);
         }
         resumedAt = 0;
+        if (gameMenu != null && gameMenu.isOpen()) {
+            updateGameMenuState(false);
+        }
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        if (gameMenu != null) {
+            gameMenu.destroy();
+            nativeClearGameInput();
+            nativeSetGameMenu(false, false);
+        }
         // SDLActivity tells touchHLE to quit and waits for it, which gives the
         // app a chance to save (applicationWillTerminate:). The service keeps
         // the process alive meanwhile, so only stop it afterwards.
@@ -272,41 +322,57 @@ public class MainActivity extends SDLActivity {
         }
     }
 
-    // Back exits the app and returns to the launcher (LauncherActivity).
-    // Finishing this activity makes SDLActivity tell touchHLE to quit and wait
-    // for it, so the app gets a chance to save (applicationWillTerminate:).
-    //
-    // With gesture navigation, swiping in from the side of the screen is
-    // "back", which is easy to do by accident while playing. So back has to be
-    // pressed twice in quick succession.
-    private static final long BACK_CONFIRM_MS = 2000;
-    private long lastBackPressTime = 0;
-
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        // SDL passes the back key (also sent for the back gesture) to the app
-        // as a keyboard key, so onBackPressed() would never be called. The
-        // app can't use it anyway, so handle it here before SDL gets it. A
-        // mouse's back button is left to SDL, as a right click.
-        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-            && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE) {
+        int key = event.getKeyCode();
+        boolean controller = (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        if ((key == KeyEvent.KEYCODE_BACK
+                && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE)
+                || (controller && (key == KeyEvent.KEYCODE_BUTTON_MODE || key == KeyEvent.KEYCODE_MENU))) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
                 onBackPressed();
             }
             return true;
         }
+        long controllerKey = ((long) event.getDeviceId() << 32) | (key & 0xffffffffL);
+        if (gameMenu != null && gameMenu.isOpen()) {
+            if (controller && event.getAction() == KeyEvent.ACTION_UP
+                    && gameControllerKeys.remove(controllerKey)) {
+                SDLActivity.handleKeyEvent(mSurface, key, event, null);
+                return true;
+            }
+            // Keep guest inputs in SDL while playing and Android focus navigation
+            // in charge while the host overlay is open.
+            if (gameMenu.handleKey(event)) {
+                return true;
+            }
+            return getWindow().superDispatchKeyEvent(event) || controller;
+        }
+        if (controller && event.getAction() == KeyEvent.ACTION_DOWN) {
+            gameControllerKeys.add(controllerKey);
+        } else if (controller && event.getAction() == KeyEvent.ACTION_UP) {
+            gameControllerKeys.remove(controllerKey);
+        }
         return super.dispatchKeyEvent(event);
     }
 
     @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (gameMenu != null && gameMenu.isOpen()
+                && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            return gameMenu.handleStick(event);
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastBackPressTime < BACK_CONFIRM_MS) {
-            lastBackPressTime = 0;
+        if (gameMenu == null) {
             finish();
+        } else if (gameMenu.isOpen()) {
+            gameMenu.close();
         } else {
-            lastBackPressTime = now;
-            Toast.makeText(this, R.string.back_again_to_exit, Toast.LENGTH_SHORT).show();
+            gameMenu.open();
         }
     }
 

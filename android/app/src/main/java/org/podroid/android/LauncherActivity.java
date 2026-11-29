@@ -21,10 +21,13 @@ import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -54,11 +57,10 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -117,7 +119,6 @@ public class LauncherActivity extends Activity {
     private static final String TAG = "PodroidLauncher";
     /// Must match NOT_SEEKABLE_ERROR in src/fs/bundle.rs.
     private static final String UNPACK_NOT_SEEKABLE = "not seekable";
-    private boolean askedAboutOldIpas;
     private static final String APPS_DIR = "Podroid_apps";
     private static final String LOG_FILE = "Podroid_log.txt";
     private static final String[] WALLPAPER_FILES = {
@@ -188,13 +189,14 @@ public class LauncherActivity extends Activity {
         return value;
     }
 
-    private static final int TEXT = Color.WHITE;
-    private static final int TEXT_DIM = 0xB3FFFFFF;
-    private static final int ACCENT = 0xFF3D8BFF;
-    private static final int LIBRARY_BG = 0xFF262626;
-    private static final int SETTINGS_BG = 0xFFF2F2F6;
-    private static final int INK = 0xFF1C1C1E;
-    private static final int INK_DIM = 0xFF606066;
+    private static final int TEXT = GameDialog.TEXT;
+    private static final int TEXT_DIM = GameDialog.MUTED;
+    private static final int ACCENT = GameDialog.ACCENT;
+    private static final int LIBRARY_BG = GameDialog.BG;
+    private static final int SETTINGS_BG = GameDialog.SHEET;
+    private static final int SETTINGS_CARD = GameDialog.CARD;
+    private static final int INK = GameDialog.TEXT;
+    private static final int INK_DIM = GameDialog.MUTED;
     private static final int WARNING = 0xFFFFC766;
 
     private static class App {
@@ -223,9 +225,14 @@ public class LauncherActivity extends Activity {
     private final List<App> apps = new ArrayList<>();
     private volatile List<App> posterRequest;
     private FrameLayout continueSlot;
-    private ImageView favoriteFilter;
-    private ImageView libraryMenu;
-    private TextView libraryTitle;
+    private ImageView ambientBackdrop;
+    private View filterBar;
+    private View headerRow;
+    private View searchHeaderRow;
+    private EditText searchInput;
+    private boolean searchOpen;
+    private final List<TextView> filterChips = new ArrayList<>();
+    private TextView sortChipLabel;
     private String searchQuery = "";
     private boolean loading = true;
     private QuickOptions quickOptions;
@@ -374,7 +381,6 @@ public class LauncherActivity extends Activity {
                 loading = false;
                 refreshLibrary();
                 fetchPosters();
-                offerToUnpackOldIpas();
             });
         });
     }
@@ -392,6 +398,7 @@ public class LauncherActivity extends Activity {
         if (adapter != null) {
             adapter.notifyDataSetChanged();
         }
+        updateAmbientBackdrop();
         showContinueBanner();
     }
 
@@ -610,7 +617,7 @@ public class LauncherActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void buildUi() {
         Window window = getWindow();
-        window.setStatusBarColor(LIBRARY_BG);
+        window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         window.setNavigationBarDividerColor(Color.TRANSPARENT);
         window.setNavigationBarContrastEnforced(false);
@@ -624,59 +631,99 @@ public class LauncherActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(LIBRARY_BG);
+        ambientBackdrop = null;
         if (wallpaper != null) {
             ImageView background = new ImageView(this);
             background.setImageBitmap(wallpaper);
             background.setScaleType(ImageView.ScaleType.CENTER_CROP);
             root.addView(background, new FrameLayout.LayoutParams(-1, -1));
             View shade = new View(this);
-            shade.setBackgroundColor(0xAA262626);
+            shade.setBackgroundColor(0xBA0E0E11);
             root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            // Full-bleed Apple TV style ambient glow tinted by the active game's artwork,
+            // smoothly masked into solid LIBRARY_BG over the upper half so RenderEffect blur
+            // can never bleed a seam across the viewport.
+            ambientBackdrop = new ImageView(this);
+            ambientBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            ambientBackdrop.setAlpha(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? 0.32f : 0.14f);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ambientBackdrop.setRenderEffect(
+                    RenderEffect.createBlurEffect(dp(64), dp(64), Shader.TileMode.CLAMP));
+            }
+            root.addView(ambientBackdrop, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(new AmbientFadeView(this), new FrameLayout.LayoutParams(-1, -1));
         }
 
+        Configuration config = getResources().getConfiguration();
+        boolean tablet = config.smallestScreenWidthDp >= 600;
+        boolean wideTablet = tablet && config.screenWidthDp >= 840;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setFocusableInTouchMode(true);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
-        int pad = dp(isLandscape() ? 24 : 20);
-        content.setPadding(pad, dp(8), pad, dp(8));
+        int pad = dp(wideTablet ? Math.max(40, (config.screenWidthDp - 1040) / 2)
+            : (tablet ? 32 : (isLandscape() ? 24 : 20)));
+        content.setPadding(pad, dp(10), pad, dp(8));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             content.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(pad + safe.left, dp(8) + safe.top,
+                view.setPadding(pad + safe.left, dp(10) + safe.top,
                     pad + safe.right, dp(8) + safe.bottom);
                 return insets;
             });
         } else {
             content.setOnApplyWindowInsetsListener((view, insets) -> {
-                view.setPadding(pad + insets.getSystemWindowInsetLeft(), dp(8),
+                view.setPadding(pad + insets.getSystemWindowInsetLeft(), dp(10),
                     pad + insets.getSystemWindowInsetRight(), dp(8) + insets.getSystemWindowInsetBottom());
                 return insets;
             });
         }
 
+        // Top bar: seamlessly switches between Large Title header and inline Search bar.
+        FrameLayout topBar = new FrameLayout(this);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = makeText(BuildConfig.APP_NAME, 25, TEXT, true);
+        TextView brand = makeText(BuildConfig.APP_NAME, tablet ? 30 : 28, TEXT, true);
+        brand.setLetterSpacing(-0.02f);
         brand.setSingleLine();
         brand.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+
+        ImageView searchBtn = iconButton(new LibraryIcon(Icon.SEARCH, TEXT), R.string.library_search,
+            Glass.NEUTRAL, v -> setSearchOpen(true));
+        GameDialog.addPressFeedback(searchBtn);
+        header.addView(searchBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
         ImageView settings = iconButton(new GearDrawable(TEXT), R.string.settings,
             Glass.NEUTRAL, v -> showQuickOptions());
-        header.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        GameDialog.addPressFeedback(settings);
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(dp(42), dp(42));
+        settingsParams.setMarginStart(dp(10));
+        header.addView(settings, settingsParams);
+
         ImageView add = iconButton(new LibraryIcon(Icon.ADD, TEXT), R.string.import_games,
             Glass.NEUTRAL, v -> startImport());
-        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        addParams.setMarginStart(dp(8));
+        add.setBackground(GameDialog.buttonBackground(this, ACCENT, 0x33FFFFFF, 21));
+        GameDialog.addPressFeedback(add);
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(dp(42), dp(42));
+        addParams.setMarginStart(dp(10));
         header.addView(add, addParams);
-        content.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        headerRow = header;
+        topBar.addView(header, new FrameLayout.LayoutParams(-1, -2));
+
+        LinearLayout searchBar = buildSearchHeader();
+        searchHeaderRow = searchBar;
+        topBar.addView(searchBar, new FrameLayout.LayoutParams(-1, -2));
+        content.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
+        syncSearchBarVisibility();
 
         if (lastRunCrashed()) {
             TextView banner = makeText(getString(R.string.last_run_crashed), 14, 0xFF3A2A00, true);
             banner.setGravity(Gravity.CENTER);
             banner.setPadding(dp(14), dp(10), dp(14), dp(10));
-            banner.setBackground(buttonBackground(WARNING, dp(12)));
+            banner.setBackground(buttonBackground(WARNING, dp(14)));
             banner.setOnClickListener(v -> showLog());
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.topMargin = dp(12);
@@ -688,27 +735,26 @@ public class LauncherActivity extends Activity {
 
         continueSlot = new FrameLayout(this);
         content.addView(continueSlot, new LinearLayout.LayoutParams(-1, -2));
-        libraryTitle = makeText("", 14, TEXT_DIM, true);
-        libraryTitle.setAccessibilityHeading(true);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(isLandscape() ? 10 : 20);
-        content.addView(libraryTitle, titleParams);
+
+        filterBar = buildFilterBar();
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(-1, -2);
+        filterParams.topMargin = dp(isLandscape() ? 14 : 18);
+        content.addView(filterBar, filterParams);
 
         FrameLayout middle = new FrameLayout(this);
         content.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
 
         GridView grid = new GridView(this);
         grid.setNumColumns(GridView.AUTO_FIT);
-        boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
-        grid.setColumnWidth(dp(tablet ? 136 : 90));
+        grid.setColumnWidth(dp(wideTablet ? 176 : (tablet ? 156 : 106)));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setHorizontalSpacing(dp(14));
-        grid.setVerticalSpacing(dp(16));
-        grid.setPadding(0, dp(10), 0, dp(12));
+        grid.setHorizontalSpacing(dp(wideTablet ? 26 : (tablet ? 22 : 14)));
+        grid.setVerticalSpacing(dp(tablet ? 24 : 18));
+        grid.setPadding(0, dp(18), 0, dp(24));
         grid.setClipToPadding(false);
         grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         grid.setVerticalScrollBarEnabled(false);
-        adapter = new AppAdapter(dp(tablet ? 18 : 13));
+        adapter = new AppAdapter(dp(tablet ? 10 : 6), dp(tablet ? 24 : 18));
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((parent, view, position, id) -> launch(apps.get(position)));
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
@@ -723,32 +769,28 @@ public class LauncherActivity extends Activity {
         statusText = makeText("", 16, TEXT_DIM, false);
         statusText.setGravity(Gravity.CENTER);
         empty.addView(statusText);
-        TextView emptyImport = makeButton(getString(R.string.import_games), false, v -> startImport());
-        emptyImport.setBackground(glassButton(Glass.NEUTRAL, 24));
+        TextView emptyImport = makeButton(getString(R.string.import_games), true, v -> startImport());
+        GameDialog.addPressFeedback(emptyImport);
         importBigButton = emptyImport;
         LinearLayout.LayoutParams bigParams = new LinearLayout.LayoutParams(-2, dp(48));
-        bigParams.topMargin = dp(16);
+        bigParams.topMargin = dp(18);
         empty.addView(importBigButton, bigParams);
         middle.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
-        content.addView(buildLibraryToolbar(), new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         content.requestFocus();
         refreshLibrary();
     }
 
-    private LinearLayout buildLibraryToolbar() {
+    private LinearLayout buildSearchHeader() {
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        toolbar.setBackground(glassSurface(Glass.NEUTRAL, 28));
+        toolbar.setPadding(dp(16), dp(2), dp(6), dp(2));
+        toolbar.setBackground(GameDialog.shape(this, 0xF01C1C22, 22, 0x24FFFFFF));
 
-        LinearLayout searchBox = new LinearLayout(this);
-        searchBox.setGravity(Gravity.CENTER_VERTICAL);
-        searchBox.setPadding(dp(12), 0, 0, 0);
         ImageView magnifier = new ImageView(this);
-        magnifier.setImageDrawable(new LibraryIcon(Icon.SEARCH, TEXT));
-        searchBox.addView(magnifier, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        magnifier.setImageDrawable(new LibraryIcon(Icon.SEARCH, TEXT_DIM));
+        toolbar.addView(magnifier, new LinearLayout.LayoutParams(dp(18), dp(18)));
 
         EditText search = new EditText(this);
         search.setSingleLine(true);
@@ -756,22 +798,22 @@ public class LauncherActivity extends Activity {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setHint(R.string.library_search);
         search.setTextColor(TEXT);
-        search.setHintTextColor(TEXT_DIM);
+        search.setHintTextColor(GameDialog.SUBTLE);
         search.setTextSize(15);
         search.setBackground(null);
-        search.setPadding(dp(10), 0, 0, 0);
+        search.setPadding(dp(10), 0, dp(6), 0);
         search.setText(searchQuery);
-        searchBox.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        searchInput = search;
+        toolbar.addView(search, new LinearLayout.LayoutParams(0, dp(42), 1));
 
-        ImageView clear = iconButton(new LibraryIcon(Icon.CLOSE, TEXT_DIM), R.string.clear,
-            Glass.CLEAR, v -> search.setText(""));
-        clear.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-        searchBox.addView(clear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ImageView close = iconButton(new LibraryIcon(Icon.CLOSE, TEXT_DIM), R.string.close,
+            Glass.CLEAR, v -> setSearchOpen(false));
+        close.setPadding(dp(10), dp(10), dp(10), dp(10));
+        toolbar.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 searchQuery = s.toString();
-                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
                 refreshLibrary();
             }
             @Override public void afterTextChanged(Editable text) {}
@@ -785,19 +827,110 @@ public class LauncherActivity extends Activity {
             search.clearFocus();
             return true;
         });
-        toolbar.addView(searchBox, new LinearLayout.LayoutParams(0, -2, 1));
+        return toolbar;
+    }
 
-        favoriteFilter = iconButton(new LibraryIcon(Icon.STAR, TEXT_DIM), R.string.filter_favorites,
-            Glass.CLEAR, v -> {
-                boolean selected = "favorites".equals(Library.filter(this));
-                Library.setFilter(this, selected ? "all" : "favorites");
+    private void syncSearchBarVisibility() {
+        boolean active = searchOpen || !searchQuery.isEmpty();
+        if (headerRow != null) {
+            headerRow.setVisibility(active ? View.GONE : View.VISIBLE);
+        }
+        if (searchHeaderRow != null) {
+            searchHeaderRow.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void setSearchOpen(boolean open) {
+        searchOpen = open;
+        if (!open) {
+            if (searchInput != null) {
+                if (!searchQuery.isEmpty()) {
+                    searchInput.setText("");
+                }
+                getSystemService(InputMethodManager.class)
+                    .hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+                searchInput.clearFocus();
+            }
+            searchQuery = "";
+        }
+        syncSearchBarVisibility();
+        if (open && searchInput != null) {
+            searchInput.requestFocus();
+            searchInput.post(() -> getSystemService(InputMethodManager.class)
+                .showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT));
+        }
+        refreshLibrary();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (searchOpen || !searchQuery.isEmpty()) {
+            setSearchOpen(false);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private LinearLayout buildFilterBar() {
+        filterChips.clear();
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        String[] titles = filterTitles();
+        for (int i = 0; i < FILTERS.length; i++) {
+            final String key = FILTERS[i];
+            TextView chip = makeText(titles[i], 13, TEXT_DIM, true);
+            chip.setSingleLine(true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(15), dp(8), dp(15), dp(8));
+            chip.setMinHeight(dp(34));
+            chip.setFocusable(true);
+            chip.setOnClickListener(v -> {
+                Library.setFilter(this, key);
                 refreshLibrary();
             });
-        toolbar.addView(favoriteFilter, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        libraryMenu = iconButton(new LibraryIcon(Icon.FILTER, TEXT_DIM), R.string.library_filters,
-            Glass.CLEAR, this::showLibraryMenu);
-        toolbar.addView(libraryMenu, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        return toolbar;
+            GameDialog.addPressFeedback(chip);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) {
+                params.setMarginStart(dp(8));
+            }
+            chips.addView(chip, params);
+            filterChips.add(chip);
+        }
+        scroll.addView(chips);
+        bar.addView(scroll, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout sortPill = new LinearLayout(this);
+        sortPill.setOrientation(LinearLayout.HORIZONTAL);
+        sortPill.setGravity(Gravity.CENTER_VERTICAL);
+        sortPill.setPadding(dp(12), dp(7), dp(13), dp(7));
+        sortPill.setMinimumHeight(dp(34));
+        sortPill.setBackground(GameDialog.buttonBackground(this, 0xFF1D1D22, 0x1EFFFFFF, 17));
+        sortPill.setFocusable(true);
+        sortPill.setContentDescription(getString(R.string.sort_title));
+        sortPill.setOnClickListener(v -> showSortDialog());
+        GameDialog.addPressFeedback(sortPill);
+        ImageView sortIcon = new ImageView(this);
+        sortIcon.setImageDrawable(new LibraryIcon(Icon.FILTER, TEXT_DIM));
+        sortPill.addView(sortIcon, new LinearLayout.LayoutParams(dp(15), dp(15)));
+        sortChipLabel = makeText("", 12, TEXT_DIM, true);
+        sortChipLabel.setSingleLine(true);
+        LinearLayout.LayoutParams sortTextParams = new LinearLayout.LayoutParams(-2, -2);
+        sortTextParams.setMarginStart(dp(6));
+        sortPill.addView(sortChipLabel, sortTextParams);
+
+        LinearLayout.LayoutParams sortParams = new LinearLayout.LayoutParams(-2, -2);
+        sortParams.setMarginStart(dp(10));
+        bar.addView(sortPill, sortParams);
+        return bar;
     }
 
     private void updateStatus() {
@@ -881,6 +1014,7 @@ public class LauncherActivity extends Activity {
         }
         updateStatus();
         updateLibraryToolbar(filter);
+        updateAmbientBackdrop();
         showContinueBanner();
     }
 
@@ -896,48 +1030,34 @@ public class LauncherActivity extends Activity {
     }
 
     private void updateLibraryToolbar(String filter) {
-        if (favoriteFilter == null) {
-            return;
+        if (filterBar != null) {
+            boolean showBar = allApps.size() >= 3 || !"all".equals(filter);
+            filterBar.setVisibility(showBar ? View.VISIBLE : View.GONE);
         }
-        int index = java.util.Arrays.asList(FILTERS).indexOf(filter);
-        libraryTitle.setText(index <= 0 ? getString(R.string.library_title) : filterTitles()[index]);
-        boolean favorites = "favorites".equals(filter);
-        favoriteFilter.setSelected(favorites);
-        favoriteFilter.setBackground(glassButton(favorites ? Glass.SELECTED : Glass.CLEAR, 24));
-        favoriteFilter.setImageDrawable(new LibraryIcon(Icon.STAR, favorites ? TEXT : TEXT_DIM));
-        boolean filtered = index > 0 && !favorites;
-        libraryMenu.setSelected(filtered);
-        libraryMenu.setImageDrawable(new LibraryIcon(Icon.FILTER, filtered ? TEXT : TEXT_DIM));
-        libraryMenu.setBackground(glassButton(filtered ? Glass.SELECTED : Glass.CLEAR, 24));
+        for (int i = 0; i < filterChips.size() && i < FILTERS.length; i++) {
+            boolean selected = FILTERS[i].equals(filter);
+            TextView chip = filterChips.get(i);
+            chip.setSelected(selected);
+            chip.setTextColor(selected ? 0xFF111114 : TEXT_DIM);
+            chip.setBackground(GameDialog.buttonBackground(this,
+                selected ? Color.WHITE : 0xFF1D1D22,
+                selected ? 0 : 0x1AFFFFFF,
+                17));
+        }
+        if (sortChipLabel != null) {
+            int sort = Math.max(0, java.util.Arrays.asList(SORTS).indexOf(Library.sortMode(this)));
+            sortChipLabel.setText(sortTitles()[sort]);
+        }
     }
 
-    private void showLibraryMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor, Gravity.END);
-        String[] titles = filterTitles();
-        String selected = Library.filter(this);
-        for (int i = 0; i < FILTERS.length; i++) {
-            menu.getMenu().add(1, i, i, titles[i]).setChecked(FILTERS[i].equals(selected));
-        }
-        menu.getMenu().setGroupCheckable(1, true, true);
-        menu.getMenu().add(2, FILTERS.length, FILTERS.length, R.string.sort_title);
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getGroupId() == 1) {
-                Library.setFilter(this, FILTERS[item.getItemId()]);
-                refreshLibrary();
-            } else {
-                int sort = java.util.Arrays.asList(SORTS).indexOf(Library.sortMode(this));
-                new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle(R.string.sort_title)
-                    .setSingleChoiceItems(sortTitles(), Math.max(sort, 0), (dialog, which) -> {
-                        Library.setSortMode(this, SORTS[which]);
-                        dialog.dismiss();
-                        refreshLibrary();
-                    })
-                    .show();
-            }
-            return true;
+    private void showSortDialog() {
+        int sort = Math.max(0, java.util.Arrays.asList(SORTS).indexOf(Library.sortMode(this)));
+        GameDialog dialog = new GameDialog(this, R.string.sort_title);
+        dialog.choices(sortTitles(), sort, which -> {
+            Library.setSortMode(this, SORTS[which]);
+            refreshLibrary();
         });
-        menu.show();
+        dialog.show();
     }
 
     /// "3 days ago · 12 h", or empty for a game not played yet.
@@ -949,8 +1069,31 @@ public class LauncherActivity extends Activity {
         return app.playTime > 0 ? text + " · " + Library.duration(this, app.playTime) : text;
     }
 
-    /// A banner for going back to the game played last. Phones in landscape
-    /// don't have the room for it.
+    private App mostRecentApp() {
+        App last = null;
+        for (App app : allApps) {
+            if (app.lastPlayed > 0 && (last == null || app.lastPlayed > last.lastPlayed)) {
+                last = app;
+            }
+        }
+        return last;
+    }
+
+    private void updateAmbientBackdrop() {
+        if (ambientBackdrop == null) {
+            return;
+        }
+        App glowSource = mostRecentApp();
+        if (glowSource == null && !allApps.isEmpty()) {
+            glowSource = allApps.get(0);
+        }
+        Bitmap art = glowSource == null ? null
+            : (showGamePosters() && glowSource.poster != null ? glowSource.poster : glowSource.icon);
+        ambientBackdrop.setImageBitmap(art);
+    }
+
+    /// A compact Apple TV / Delta style hero card for jumping back into the
+    /// most recent game. Phones in landscape omit it to preserve grid space.
     private void showContinueBanner() {
         if (continueSlot == null) {
             return;
@@ -960,12 +1103,7 @@ public class LauncherActivity extends Activity {
         if ((phone && isLandscape()) || !searchQuery.trim().isEmpty()) {
             return;
         }
-        App last = null;
-        for (App app : allApps) {
-            if (app.lastPlayed > 0 && (last == null || app.lastPlayed > last.lastPlayed)) {
-                last = app;
-            }
-        }
+        App last = mostRecentApp();
         if (last == null) {
             return;
         }
@@ -973,33 +1111,102 @@ public class LauncherActivity extends Activity {
         LinearLayout banner = new LinearLayout(this);
         banner.setOrientation(LinearLayout.HORIZONTAL);
         banner.setGravity(Gravity.CENTER_VERTICAL);
-        banner.setPadding(dp(10), dp(10), dp(14), dp(10));
-        banner.setBackground(glassButton(Glass.NEUTRAL, 19));
+        banner.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xD924242B, 0xE618181D});
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(dp(1), 0x22FFFFFF);
+        banner.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x28FFFFFF), bg, roundedBackground(Color.WHITE, 24)));
+        banner.setElevation(dp(10));
         banner.setOnClickListener(v -> launch(app));
+        GameDialog.addPressFeedback(banner);
+
+        int artSize = dp(phone ? 58 : 68);
         ImageView poster = new ImageView(this);
         bindGameArtwork(poster, app);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(dp(8));
-        poster.setBackground(shape);
+        poster.setBackground(GameDialog.shape(this, 0x20FFFFFF, 16, 0x22FFFFFF));
         poster.setClipToOutline(true);
-        banner.addView(poster, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        banner.addView(poster, new LinearLayout.LayoutParams(artSize, artSize));
+
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(14), 0, dp(10), 0);
-        texts.addView(makeText(getString(R.string.continue_playing), 12, TEXT_DIM, false));
-        TextView name = makeText(app.name, 17, TEXT, true);
+        texts.setPadding(dp(16), 0, dp(12), 0);
+        TextView eyebrow = makeText(getString(R.string.continue_playing), 11.5f, GameDialog.ACCENT_FOCUS, true);
+        texts.addView(eyebrow);
+        TextView name = makeText(app.name, phone ? 17 : 19, TEXT, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(name);
-        texts.addView(makeText(playedText(app), 13, TEXT_DIM, false));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, -2);
+        nameParams.topMargin = dp(2);
+        texts.addView(name, nameParams);
+        TextView meta = makeText(playedText(app), 12.5f, TEXT_DIM, false);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+        metaParams.topMargin = dp(3);
+        texts.addView(meta, metaParams);
         banner.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView play = makeText("▶", 17, TEXT, true);
-        play.setGravity(Gravity.CENTER);
-        play.setBackground(glassSurface(Glass.NEUTRAL, 22));
-        banner.addView(play, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        ImageView more = new ImageView(this);
+        more.setImageDrawable(new LibraryIcon(Icon.MORE, TEXT_DIM));
+        more.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        more.setPadding(dp(10), dp(10), dp(10), dp(10));
+        more.setBackground(GameDialog.buttonBackground(this, 0x1EFFFFFF, 0x20FFFFFF, 20));
+        more.setContentDescription(getString(R.string.game_settings_manage));
+        more.setOnClickListener(v -> showDetails(app));
+        GameDialog.addPressFeedback(more);
+        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        moreParams.setMarginEnd(dp(10));
+        banner.addView(more, moreParams);
+
+        LinearLayout playPill = new LinearLayout(this);
+        playPill.setOrientation(LinearLayout.HORIZONTAL);
+        playPill.setGravity(Gravity.CENTER);
+        playPill.setPadding(dp(14), dp(10), dp(16), dp(10));
+        playPill.setMinimumHeight(dp(42));
+        playPill.setBackground(GameDialog.buttonBackground(this, ACCENT, 0x33FFFFFF, 21));
+        ImageView playIcon = new ImageView(this);
+        playIcon.setImageDrawable(new LibraryIcon(Icon.PLAY, TEXT));
+        playPill.addView(playIcon, new LinearLayout.LayoutParams(dp(15), dp(15)));
+        if (!phone) {
+            TextView playText = makeText(getString(R.string.play), 14, TEXT, true);
+            LinearLayout.LayoutParams ptParams = new LinearLayout.LayoutParams(-2, -2);
+            ptParams.setMarginStart(dp(6));
+            playPill.addView(playText, ptParams);
+        }
+        banner.addView(playPill, new LinearLayout.LayoutParams(-2, -2));
+
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(14);
+        params.topMargin = dp(18);
         continueSlot.addView(banner, params);
+    }
+
+    /** Full-screen vertical mask fading the top ambient blur smoothly into LIBRARY_BG. */
+    private static final class AmbientFadeView extends View {
+        private final Paint paint = new Paint();
+
+        AmbientFadeView(android.content.Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            if (h <= 0) {
+                return;
+            }
+            paint.setShader(new LinearGradient(
+                0, 0, 0, h,
+                new int[]{0x480E0E11, 0xA60E0E11, 0xF20E0E11, LIBRARY_BG, LIBRARY_BG},
+                new float[]{0f, 0.24f, 0.48f, 0.58f, 1f},
+                Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+        }
     }
 
     private int statusColor(int status) {
@@ -1007,9 +1214,9 @@ public class LauncherActivity extends Activity {
             case Library.STATUS_PLAYING:
                 return ACCENT;
             case Library.STATUS_COMPLETED:
-                return 0xFF2E9E5B;
+                return GameDialog.GREEN;
             case Library.STATUS_SHELVED:
-                return 0xFF6B7280;
+                return 0xFF8E8E93;
             default:
                 return 0;
         }
@@ -1024,31 +1231,54 @@ public class LauncherActivity extends Activity {
         LinearLayout game = settingsCard(layout);
         LinearLayout summary = new LinearLayout(this);
         summary.setGravity(Gravity.CENTER_VERTICAL);
-        summary.setPadding(dp(16), dp(12), dp(16), dp(12));
+        summary.setPadding(dp(16), dp(16), dp(16), dp(14));
 
         ImageView poster = new ImageView(this);
         bindGameArtwork(poster, app);
-        poster.setBackground(roundedBackground(SETTINGS_BG, 8));
+        poster.setBackground(GameDialog.shape(this, 0x20FFFFFF, 16, 0x20FFFFFF));
         poster.setClipToOutline(true);
-        summary.addView(poster, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        summary.addView(poster, new LinearLayout.LayoutParams(dp(68), dp(68)));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPaddingRelative(dp(14), 0, 0, 0);
+        info.setPaddingRelative(dp(16), 0, 0, 0);
         info.addView(makeText(app.lastPlayed > 0
             ? getString(R.string.last_played, Library.ago(this, app.lastPlayed))
             : getString(R.string.never_played), 15, INK, true));
         if (app.playTime > 0) {
             TextView time = makeText(
                 getString(R.string.play_time, Library.duration(this, app.playTime)),
-                14, INK_DIM, false);
+                13, INK_DIM, false);
             time.setPadding(0, dp(4), 0, 0);
             info.addView(time);
         }
         summary.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         game.addView(summary, new LinearLayout.LayoutParams(-1, -2));
 
-        addGameAction(game, dialog, R.string.play, () -> launch(app));
+        // Primary App Store style Play CTA inside the top summary card.
+        LinearLayout playRow = new LinearLayout(this);
+        playRow.setOrientation(LinearLayout.HORIZONTAL);
+        playRow.setPadding(dp(16), 0, dp(16), dp(16));
+        LinearLayout playButton = new LinearLayout(this);
+        playButton.setOrientation(LinearLayout.HORIZONTAL);
+        playButton.setGravity(Gravity.CENTER);
+        playButton.setMinimumHeight(dp(46));
+        playButton.setBackground(GameDialog.buttonBackground(this, ACCENT, 0x33FFFFFF, 14));
+        playButton.setFocusable(true);
+        playButton.setOnClickListener(v -> {
+            dialog.dismiss();
+            launch(app);
+        });
+        GameDialog.addPressFeedback(playButton);
+        ImageView playIcon = new ImageView(this);
+        playIcon.setImageDrawable(new LibraryIcon(Icon.PLAY, TEXT));
+        LinearLayout.LayoutParams playIconParams = new LinearLayout.LayoutParams(dp(16), dp(16));
+        playIconParams.setMarginEnd(dp(8));
+        playButton.addView(playIcon, playIconParams);
+        playButton.addView(makeText(getString(R.string.play), 15, TEXT, true));
+        playRow.addView(playButton, new LinearLayout.LayoutParams(-1, -2));
+        game.addView(playRow, new LinearLayout.LayoutParams(-1, -2));
+
         addSwitch(game, getString(R.string.game_settings_favorite), app.favorite, favorite -> {
             app.favorite = favorite;
             Library.setFavorite(this, app.key, favorite);
@@ -1086,8 +1316,10 @@ public class LauncherActivity extends Activity {
         }
 
         LinearLayout manage = settingsSection(layout, R.string.game_settings_manage);
+        addGameAction(manage, dialog, R.string.pause_report,
+            () -> GameReport.offer(this, app.name, app.bundleId, null));
         addGameAction(manage, dialog, R.string.menu_add_to_home, () -> addShortcut(app));
-        addGameAction(manage, dialog, R.string.menu_delete_game, () -> confirmDelete(app));
+        addDestructiveAction(manage, dialog, R.string.menu_delete_game, () -> confirmDelete(app));
     }
 
     private void addGameAction(LinearLayout card, Dialog dialog, int label, Runnable action) {
@@ -1097,11 +1329,31 @@ public class LauncherActivity extends Activity {
         });
     }
 
+    private void addDestructiveAction(LinearLayout card, Dialog dialog, int label, Runnable action) {
+        addSettingsDivider(card);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(16), dp(8), dp(16), dp(8));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FF453A),
+            null, new ColorDrawable(Color.WHITE)));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            action.run();
+        });
+        row.addView(makeText(getString(label), 15, GameDialog.DANGER_TEXT, true),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private class AppAdapter extends BaseAdapter {
         private final int coverInset;
+        private final int coverRadius;
 
-        AppAdapter(int coverInset) {
+        AppAdapter(int coverInset, int coverRadius) {
             this.coverInset = coverInset;
+            this.coverRadius = coverRadius;
         }
 
         @Override
@@ -1129,69 +1381,108 @@ public class LauncherActivity extends Activity {
                 item.setOrientation(LinearLayout.VERTICAL);
                 FrameLayout frame = new FrameLayout(LauncherActivity.this);
                 frame.setClipChildren(false);
+
                 ImageView poster = new SquareCoverView(LauncherActivity.this);
                 GradientDrawable shape = new GradientDrawable();
-                shape.setColor(0x40FFFFFF);
-                shape.setCornerRadius(dp(10));
+                shape.setColor(0xFF1E1E24);
+                shape.setCornerRadius(coverRadius);
                 poster.setBackground(shape);
                 poster.setClipToOutline(true);
-                poster.setElevation(dp(4));
-                // Ripple on top of the picture when pressed.
+                poster.setElevation(dp(6));
+                GradientDrawable rim = new GradientDrawable();
+                rim.setCornerRadius(coverRadius);
+                rim.setStroke(Math.max(1, dp(1)), 0x1EFFFFFF);
                 poster.setForeground(new RippleDrawable(
-                    ColorStateList.valueOf(0x40FFFFFF), null, shape));
+                    ColorStateList.valueOf(0x36FFFFFF), rim, shape));
                 frame.addView(poster, new FrameLayout.LayoutParams(-1, -2));
-                // Keep the progress badge and favouriting mark on separate edges.
-                TextView status = makeText("", 11, TEXT, true);
-                status.setSingleLine(true);
-                status.setEllipsize(TextUtils.TruncateAt.END);
-                status.setPadding(dp(7), dp(2), dp(7), dp(2));
-                status.setElevation(dp(5));
+
+                // Top-left frosted status capsule with colored indicator dot.
+                LinearLayout statusBadge = new LinearLayout(LauncherActivity.this);
+                statusBadge.setOrientation(LinearLayout.HORIZONTAL);
+                statusBadge.setGravity(Gravity.CENTER_VERTICAL);
+                statusBadge.setPadding(dp(7), dp(3), dp(8), dp(3));
+                statusBadge.setBackground(GameDialog.shape(
+                    LauncherActivity.this, 0xCC141418, 10, 0x22FFFFFF));
+                statusBadge.setElevation(dp(7));
+                View dot = new View(LauncherActivity.this);
+                LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(6), dp(6));
+                dotParams.setMarginEnd(dp(5));
+                statusBadge.addView(dot, dotParams);
+                TextView statusText = makeText("", 10.5f, TEXT, true);
+                statusText.setSingleLine(true);
+                statusText.setEllipsize(TextUtils.TruncateAt.END);
+                statusBadge.addView(statusText);
                 FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.START);
-                statusParams.setMargins(dp(6), dp(6), dp(6), 0);
-                frame.addView(status, statusParams);
-                TextView star = makeText("★", 18, 0xFFFFD34D, true);
-                star.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
-                star.setElevation(dp(5));
-                FrameLayout.LayoutParams starParams = new FrameLayout.LayoutParams(-2, -2,
-                    Gravity.BOTTOM | Gravity.END);
-                starParams.setMarginEnd(dp(6));
-                starParams.bottomMargin = dp(4);
+                statusParams.setMargins(dp(7), dp(7), dp(7), 0);
+                frame.addView(statusBadge, statusParams);
+
+                // Top-right frosted favorite star circle.
+                ImageView star = new ImageView(LauncherActivity.this);
+                star.setImageDrawable(new LibraryIcon(Icon.STAR_FILLED, GameDialog.GOLD));
+                star.setPadding(dp(5), dp(5), dp(5), dp(5));
+                star.setBackground(GameDialog.shape(
+                    LauncherActivity.this, 0xCC141418, 12, 0x22FFFFFF));
+                star.setElevation(dp(7));
+                FrameLayout.LayoutParams starParams = new FrameLayout.LayoutParams(dp(24), dp(24),
+                    Gravity.TOP | Gravity.END);
+                starParams.setMargins(0, dp(7), dp(7), 0);
                 frame.addView(star, starParams);
+
+                // Bottom-right subtle "..." button for 1-tap access to game details.
+                ImageView more = new ImageView(LauncherActivity.this);
+                more.setImageDrawable(new LibraryIcon(Icon.MORE, TEXT));
+                more.setPadding(dp(5), dp(5), dp(5), dp(5));
+                more.setBackground(GameDialog.buttonBackground(
+                    LauncherActivity.this, 0xAA141418, 0x26FFFFFF, 13));
+                more.setElevation(dp(7));
+                more.setFocusable(false);
+                more.setFocusableInTouchMode(false);
+                more.setContentDescription(getString(R.string.game_settings_manage));
+                FrameLayout.LayoutParams moreParams = new FrameLayout.LayoutParams(dp(26), dp(26),
+                    Gravity.BOTTOM | Gravity.END);
+                moreParams.setMargins(0, 0, dp(7), dp(7));
+                frame.addView(more, moreParams);
+
                 LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(-1, -2);
                 coverParams.setMargins(coverInset, 0, coverInset, 0);
                 item.addView(frame, coverParams);
 
-                TextView name = makeText("", 14, TEXT, true);
+                TextView name = makeText("", 13.5f, TEXT, true);
                 name.setGravity(Gravity.CENTER);
                 name.setSingleLine(true);
                 name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setShadowLayer(dp(2), 0, dp(1), 0x99000000);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-                params.topMargin = dp(6);
+                params.topMargin = dp(8);
                 item.addView(name, params);
-                // Always present, so cards in a row line up.
-                TextView played = makeText("", 11, TEXT_DIM, false);
+
+                TextView played = makeText("", 11, GameDialog.SUBTLE, false);
                 played.setGravity(Gravity.CENTER);
                 played.setSingleLine(true);
                 played.setEllipsize(TextUtils.TruncateAt.END);
-                item.addView(played, new LinearLayout.LayoutParams(-1, -2));
+                LinearLayout.LayoutParams playedParams = new LinearLayout.LayoutParams(-1, -2);
+                playedParams.topMargin = dp(2);
+                item.addView(played, playedParams);
             }
             FrameLayout frame = (FrameLayout) item.getChildAt(0);
             ImageView poster = (ImageView) frame.getChildAt(0);
-            TextView status = (TextView) frame.getChildAt(1);
-            TextView star = (TextView) frame.getChildAt(2);
+            LinearLayout statusBadge = (LinearLayout) frame.getChildAt(1);
+            View statusDot = statusBadge.getChildAt(0);
+            TextView statusLabel = (TextView) statusBadge.getChildAt(1);
+            ImageView star = (ImageView) frame.getChildAt(2);
+            ImageView more = (ImageView) frame.getChildAt(3);
             TextView name = (TextView) item.getChildAt(1);
             TextView played = (TextView) item.getChildAt(2);
             App app = apps.get(position);
             bindGameArtwork(poster, app);
             int color = statusColor(app.status);
-            status.setVisibility(color != 0 ? View.VISIBLE : View.GONE);
+            statusBadge.setVisibility(color != 0 ? View.VISIBLE : View.GONE);
             if (color != 0) {
-                status.setText(getResources().getStringArray(R.array.library_status)[app.status]);
-                status.setBackground(buttonBackground(color, dp(8)));
+                statusDot.setBackground(GameDialog.shape(LauncherActivity.this, color, 3, 0, 0));
+                statusLabel.setText(getResources().getStringArray(R.array.library_status)[app.status]);
             }
             star.setVisibility(app.favorite ? View.VISIBLE : View.GONE);
+            more.setOnClickListener(v -> showDetails(app));
             name.setText(app.name);
             String text = playedText(app);
             played.setText(text.isEmpty() ? " " : text);
@@ -1260,6 +1551,8 @@ public class LauncherActivity extends Activity {
         Intent intent = new Intent(this, MainActivity.class);
         intent.putExtra(MainActivity.EXTRA_ARGS, args.toArray(new String[0]));
         intent.putExtra(MainActivity.EXTRA_LIBRARY_KEY, app.key);
+        intent.putExtra(MainActivity.EXTRA_GAME_NAME, app.name);
+        intent.putExtra(MainActivity.EXTRA_GAME_BUNDLE, app.bundleId);
         startActivity(intent);
     }
 
@@ -1308,7 +1601,7 @@ public class LauncherActivity extends Activity {
             return false;
         }
         String path = intent.getStringExtra(EXTRA_APP_PATH);
-        if (path == null || !new File(path).exists()) {
+        if (path == null || !path.endsWith(".app") || !new File(path).isDirectory()) {
             Toast.makeText(this, R.string.shortcut_game_missing, Toast.LENGTH_LONG).show();
             return false;
         }
@@ -1332,17 +1625,12 @@ public class LauncherActivity extends Activity {
     private void showP2GViewOptions(App app) {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         final String pref = expandedViewPref(app.bundleId);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.p2g_layout_title, app.name))
-            .setSingleChoiceItems(new String[]{getString(R.string.p2g_standard),
-                    getString(R.string.p2g_wide)},
-                prefs.getBoolean(pref, false) ? 1 : 0,
-                (dialog, which) -> {
-                    prefs.edit().putBoolean(pref, which == 1).apply();
-                    dialog.dismiss();
-                })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
+        GameDialog dialog = new GameDialog(this, getString(R.string.p2g_layout_title, app.name));
+        dialog.choices(
+            new String[]{getString(R.string.p2g_standard), getString(R.string.p2g_wide)},
+            prefs.getBoolean(pref, false) ? 1 : 0,
+            which -> prefs.edit().putBoolean(pref, which == 1).apply());
+        dialog.show();
     }
 
     private static final String PERFORMANCE_REPORT = "Podroid_performance_tests.txt";
@@ -1427,19 +1715,18 @@ public class LauncherActivity extends Activity {
     }
 
     private void confirmDelete(final App app) {
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.delete_title, app.name))
-            .setMessage(R.string.delete_message)
-            .setPositiveButton(R.string.delete, (dialog, which) -> {
-                if (deleteRecursively(new File(app.path))) {
-                    Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, R.string.delete_failed, Toast.LENGTH_LONG).show();
-                }
-                rescan();
-            })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
+        GameDialog dialog = new GameDialog(this, getString(R.string.delete_title, app.name));
+        dialog.message(getText(R.string.delete_message));
+        dialog.action(R.string.cancel, false, null);
+        dialog.destructiveAction(R.string.delete, () -> {
+            if (deleteRecursively(new File(app.path))) {
+                Toast.makeText(this, R.string.deleted, Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, R.string.delete_failed, Toast.LENGTH_LONG).show();
+            }
+            rescan();
+        });
+        dialog.show();
     }
 
     private static boolean deleteRecursively(File file) {
@@ -1477,7 +1764,7 @@ public class LauncherActivity extends Activity {
         final Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setBackgroundColor(0xFF15192E);
+        layout.setBackgroundColor(GameDialog.SURFACE_SOLID);
         int pad = dp(16);
         layout.setPadding(pad, pad, pad, pad);
 
@@ -1572,38 +1859,28 @@ public class LauncherActivity extends Activity {
         }
         System.arraycopy(deviceProfileLabels(), 0, choices, offset, DEVICE_PROFILES.length);
 
-        LinearLayout title = new LinearLayout(this);
-        title.setOrientation(LinearLayout.VERTICAL);
-        title.setPadding(dp(24), dp(20), dp(24), dp(8));
-        title.addView(makeText(getString(R.string.device_profile_title), 20, TEXT, true));
-        TextView current = makeText(getString(R.string.device_profile_global, deviceProfileLabel(global))
+        GameDialog dialog = new GameDialog(this, R.string.device_profile_title);
+        String summary = getString(R.string.device_profile_global, deviceProfileLabel(global))
             + (app != null
                 ? "\n" + getString(R.string.device_profile_this_game, appDeviceProfileLabel(app))
-                : ""),
-            14, TEXT_DIM, false);
-        current.setPadding(0, dp(10), 0, dp(6));
-        title.addView(current);
-        title.addView(makeText(getString(R.string.device_profile_hint), 13, TEXT_DIM, false));
-
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setCustomTitle(title)
-            .setSingleChoiceItems(choices, selected == null ? 0 : deviceProfileIndex(selected) + offset,
-                (dialog, which) -> {
-                    SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-                    String key = app != null ? appDeviceProfileKey(app) : PREF_DEVICE_PROFILE;
-                    if (app != null && which == 0) {
-                        editor.remove(key);
-                    } else {
-                        editor.putString(key, DEVICE_PROFILES[which - offset]);
-                    }
-                    editor.apply();
-                    if (onChanged != null) {
-                        onChanged.run();
-                    }
-                    dialog.dismiss();
-                })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
+                : "")
+            + "\n\n" + getString(R.string.device_profile_hint);
+        dialog.message(summary);
+        dialog.choices(choices, selected == null ? 0 : deviceProfileIndex(selected) + offset,
+            which -> {
+                SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+                String key = app != null ? appDeviceProfileKey(app) : PREF_DEVICE_PROFILE;
+                if (app != null && which == 0) {
+                    editor.remove(key);
+                } else {
+                    editor.putString(key, DEVICE_PROFILES[which - offset]);
+                }
+                editor.apply();
+                if (onChanged != null) {
+                    onChanged.run();
+                }
+            });
+        dialog.show();
     }
 
     private void showQuickOptions() {
@@ -1614,42 +1891,59 @@ public class LauncherActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void showSettingsSheet(String heading, BiConsumer<Dialog, LinearLayout> populate,
                                    Runnable onDismiss) {
-        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+        boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
         FrameLayout root = new FrameLayout(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable panelBackground = roundedBackground(SETTINGS_BG, 28);
-        float radius = dp(28);
-        panelBackground.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        GradientDrawable panelBackground = GameDialog.shape(this, SETTINGS_BG, 28, GameDialog.BORDER);
+        if (!tablet) {
+            float radius = dp(28);
+            panelBackground.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        }
         root.setBackground(panelBackground);
         root.setClipToOutline(true);
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
 
+        // Subtle iOS sheet grabber handle on phone bottom sheets.
+        if (!tablet) {
+            View grabber = new View(this);
+            grabber.setBackground(roundedBackground(0x36FFFFFF, 2));
+            LinearLayout.LayoutParams grabberParams = new LinearLayout.LayoutParams(dp(36), dp(4));
+            grabberParams.gravity = Gravity.CENTER_HORIZONTAL;
+            grabberParams.topMargin = dp(10);
+            panel.addView(grabber, grabberParams);
+        }
+
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(22), dp(12), dp(16), dp(12));
-        TextView title = makeText(heading, 28, INK, true);
+        header.setPadding(dp(22), dp(tablet ? 18 : 12), dp(18), dp(12));
+        TextView title = makeText(heading, 24, INK, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setAccessibilityHeading(true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageView close = iconButton(new LibraryIcon(Icon.CLOSE, INK), R.string.close,
-            Glass.LIGHT, v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ImageView close = iconButton(new LibraryIcon(Icon.CLOSE, INK_DIM), R.string.close,
+            Glass.NEUTRAL, v -> dialog.dismiss());
+        close.setPadding(dp(11), dp(11), dp(11), dp(11));
+        GameDialog.addPressFeedback(close);
+        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
         panel.addView(header);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(dp(18), 0, dp(18), dp(20));
+        layout.setPadding(dp(18), 0, dp(18), dp(22));
         scroll.addView(layout);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         populate.accept(dialog, layout);
 
         dialog.setContentView(root);
+        dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(d -> {
             settingsDialog = null;
             if (onDismiss != null) {
@@ -1659,42 +1953,35 @@ public class LauncherActivity extends Activity {
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(0.55f);
-        window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        window.setDimAmount(0.62f);
+        window.setGravity(tablet ? Gravity.CENTER : (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         window.setNavigationBarContrastEnforced(false);
         window.setNavigationBarColor(Color.TRANSPARENT);
         window.setNavigationBarDividerColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false);
-            WindowManager.LayoutParams attrs = window.getAttributes();
-            attrs.setFitInsetsTypes(WindowInsets.Type.statusBars() | WindowInsets.Type.captionBar());
-            window.setAttributes(attrs);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets safe = insets.getInsets(
-                    WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(safe.left, 0, safe.right, 0);
-                scroll.setPadding(0, 0, 0, safe.bottom);
-                return insets;
-            });
-        } else {
-            window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                view.setPadding(insets.getSystemWindowInsetLeft(), 0, insets.getSystemWindowInsetRight(), 0);
-                scroll.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-                return insets;
-            });
-        }
-        dialog.show();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                controller.setSystemBarsAppearance(
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        if (!tablet) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.setFitInsetsTypes(WindowInsets.Type.statusBars() | WindowInsets.Type.captionBar());
+                window.setAttributes(attrs);
+                root.setOnApplyWindowInsetsListener((view, insets) -> {
+                    Insets safe = insets.getInsets(
+                        WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+                    view.setPadding(safe.left, 0, safe.right, 0);
+                    scroll.setPadding(0, 0, 0, safe.bottom);
+                    return insets;
+                });
+            } else {
+                window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                root.setOnApplyWindowInsetsListener((view, insets) -> {
+                    view.setPadding(insets.getSystemWindowInsetLeft(), 0, insets.getSystemWindowInsetRight(), 0);
+                    scroll.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
+                    return insets;
+                });
             }
         }
+        dialog.show();
         settingsDialog = dialog;
         sizeSettingsDialog(window);
     }
@@ -1743,14 +2030,18 @@ public class LauncherActivity extends Activity {
 
     private void sizeSettingsDialog(Window window) {
         Configuration config = getResources().getConfiguration();
-        window.setLayout(dp(Math.min(config.screenWidthDp, 560)),
-            dp(config.screenHeightDp - (isLandscape() ? 8 : 46)));
+        boolean tablet = config.smallestScreenWidthDp >= 600;
+        int width = dp(Math.min(config.screenWidthDp - (tablet ? 48 : 0), 540));
+        int height = tablet
+            ? dp(Math.min(config.screenHeightDp - 64, 680))
+            : dp(config.screenHeightDp - (isLandscape() ? 16 : 56));
+        window.setLayout(width, height);
     }
 
     private LinearLayout settingsSection(LinearLayout parent, int title) {
-        TextView heading = makeText(getString(title), 14, INK_DIM, true);
+        TextView heading = makeText(getString(title), 13, GameDialog.SUBTLE, true);
         heading.setAccessibilityHeading(true);
-        heading.setPadding(dp(12), dp(10), dp(12), dp(8));
+        heading.setPadding(dp(14), dp(16), dp(14), dp(8));
         parent.addView(heading);
 
         return settingsCard(parent);
@@ -1759,7 +2050,7 @@ public class LauncherActivity extends Activity {
     private LinearLayout settingsCard(LinearLayout parent) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBackground(Color.WHITE, 20));
+        card.setBackground(GameDialog.shape(this, SETTINGS_CARD, 18, 0x14FFFFFF));
         card.setClipToOutline(true);
         parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return card;
@@ -1770,8 +2061,8 @@ public class LauncherActivity extends Activity {
             return;
         }
         View divider = new View(this);
-        divider.setBackgroundColor(SETTINGS_BG);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(1));
+        divider.setBackgroundColor(GameDialog.DIVIDER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 1);
         params.setMarginStart(dp(16));
         params.setMarginEnd(dp(16));
         card.addView(divider, params);
@@ -1782,24 +2073,26 @@ public class LauncherActivity extends Activity {
         addSettingsDivider(card);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(54));
-        row.setPadding(dp(16), dp(8), dp(16), dp(8));
-        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x181C1C1E),
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(16), dp(10), dp(16), dp(10));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x20FFFFFF),
             null, new ColorDrawable(Color.WHITE)));
         row.setOnClickListener(action);
         row.setFocusable(true);
-        row.addView(makeText(label, 15, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(makeText(label, 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
         TextView detail = makeText(value, 14, INK_DIM, false);
         if (value != null) {
-            detail.setMaxWidth(dp(144));
+            detail.setMaxWidth(dp(160));
             detail.setGravity(Gravity.END);
+            detail.setSingleLine(true);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
             params.setMarginStart(dp(10));
             row.addView(detail, params);
         }
         ImageView arrow = new ImageView(this);
-        arrow.setImageDrawable(new LibraryIcon(Icon.NEXT, INK_DIM));
-        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(dp(16), dp(16));
+        arrow.setImageDrawable(new LibraryIcon(Icon.NEXT, GameDialog.SUBTLE));
+        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(dp(15), dp(15));
         arrowParams.setMarginStart(dp(8));
         row.addView(arrow, arrowParams);
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -1813,17 +2106,15 @@ public class LauncherActivity extends Activity {
                                   IntSetter setter) {
         String[] titles = getResources().getStringArray(choices);
         int[] current = {selected};
-        addSettingsRow(parent, getString(label), titles[selected],
-            v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle(label)
-                .setSingleChoiceItems(titles, current[0], (dialog, which) -> {
-                    current[0] = which;
-                    setter.set(which);
-                    settingsRowValue(v).setText(titles[which]);
-                    dialog.dismiss();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show());
+        addSettingsRow(parent, getString(label), titles[selected], v -> {
+            GameDialog dialog = new GameDialog(this, label);
+            dialog.choices(titles, current[0], which -> {
+                current[0] = which;
+                setter.set(which);
+                settingsRowValue(v).setText(titles[which]);
+            });
+            dialog.show();
+        });
     }
 
     /// Changing the language closes the settings and rebuilds the launcher in
@@ -1836,19 +2127,16 @@ public class LauncherActivity extends Activity {
                 selected = i;
             }
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(R.string.language_title)
-            .setSingleChoiceItems(Languages.names(this), selected, (dialog, which) -> {
-                dialog.dismiss();
-                if (Languages.TAGS[which].equals(current)) {
-                    return;
-                }
-                Languages.choose(this, Languages.TAGS[which]);
-                settings.dismiss();
-                recreate();
-            })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
+        GameDialog dialog = new GameDialog(this, R.string.language_title);
+        dialog.choices(Languages.names(this), selected, which -> {
+            if (Languages.TAGS[which].equals(current)) {
+                return;
+            }
+            Languages.choose(this, Languages.TAGS[which]);
+            settings.dismiss();
+            recreate();
+        });
+        dialog.show();
     }
 
     private interface IntSetter {
@@ -1862,19 +2150,23 @@ public class LauncherActivity extends Activity {
     private void addSwitch(LinearLayout parent, String label, boolean checked,
                            final BoolSetter setter) {
         addSettingsDivider(parent);
-        Switch view = new Switch(this);
-        view.setText(label);
-        view.setTextColor(INK);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        view.setChecked(checked);
-        view.setPadding(dp(16), dp(6), dp(16), dp(6));
-        view.setMinHeight(dp(54));
-        view.setSwitchPadding(dp(12));
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        view.setThumbTintList(new ColorStateList(states, new int[]{0xFF424246, 0xFF6F6F76}));
-        view.setTrackTintList(new ColorStateList(states, new int[]{0xFFA9A9AE, 0xFFD0D0D5}));
-        view.setOnCheckedChangeListener((button, isChecked) -> setter.set(isChecked));
-        parent.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(16), dp(8), dp(14), dp(8));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x20FFFFFF),
+            null, new ColorDrawable(Color.WHITE)));
+        row.setFocusable(true);
+        row.addView(makeText(label, 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+
+        GameDialog.IosSwitch toggle = new GameDialog.IosSwitch(this, checked);
+        toggle.setOnCheckedChangeListener(setter::set);
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-2, -2);
+        toggleParams.setMarginStart(dp(12));
+        row.addView(toggle, toggleParams);
+        row.setOnClickListener(v -> toggle.toggle());
+        parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     /**
@@ -2075,8 +2367,6 @@ public class LauncherActivity extends Activity {
             name = name.replace('/', '_').replace('\\', '_');
             try {
                 unpackIpa(uri, name, appsDir);
-                // An older version of this game may have been kept as an IPA.
-                new File(appsDir, name).delete();
                 imported++;
             } catch (Exception e) {
                 Log.e(TAG, "Couldn't import " + name, e);
@@ -2170,68 +2460,6 @@ public class LauncherActivity extends Activity {
         } finally {
             done.set(true);
         }
-    }
-
-    /// Earlier versions kept IPAs here and ran games from them.
-    private void offerToUnpackOldIpas() {
-        if (askedAboutOldIpas) {
-            return;
-        }
-        final File appsDir = getAppsDir();
-        final File[] ipas = appsDir.listFiles(
-            (dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".ipa"));
-        if (ipas == null || ipas.length == 0) {
-            return;
-        }
-        askedAboutOldIpas = true;
-        new AlertDialog.Builder(this)
-            .setTitle(R.string.unpack_old_title)
-            .setMessage(getResources().getQuantityString(
-                R.plurals.unpack_old_message, ipas.length, ipas.length))
-            .setPositiveButton(R.string.unpack_old_confirm, (dialog, which) -> {
-                loading = true;
-                updateStatus();
-                statusText.setText(R.string.importing);
-                new Thread(() -> {
-                    final String message = unpackOldIpas(ipas, appsDir);
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-                        rescan();
-                    });
-                }).start();
-            })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
-    }
-
-    private String unpackOldIpas(File[] ipas, File appsDir) {
-        int unpacked = 0;
-        List<String> failed = new ArrayList<>();
-        for (File ipa : ipas) {
-            String error;
-            try {
-                error = unpackWithProgress(
-                    ParcelFileDescriptor.open(ipa, ParcelFileDescriptor.MODE_READ_ONLY),
-                    appDirFor(appsDir, ipa.getName()));
-            } catch (Exception e) {
-                error = e.toString();
-            }
-            if (error.isEmpty()) {
-                ipa.delete();
-                unpacked++;
-            } else {
-                Log.e(TAG, "Couldn't unpack " + ipa + ": " + error);
-                failed.add(ipa.getName());
-            }
-        }
-        StringBuilder message = new StringBuilder(
-            getResources().getQuantityString(R.plurals.imported_games, unpacked, unpacked));
-        if (!failed.isEmpty()) {
-            message.append('\n').append(getString(
-                R.string.import_failed,
-                TextUtils.join(getString(R.string.list_separator), failed)));
-        }
-        return message.toString();
     }
 
     private long fileSize(Uri uri) {
@@ -2435,28 +2663,27 @@ public class LauncherActivity extends Activity {
     }
 
     private void confirmImportSave(final App app) {
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.import_save_title, app.name))
-            .setMessage(getString(R.string.import_save_message, SAVE_BACKUPS_DIR))
-            .setPositiveButton(R.string.choose_file, (dialog, which) -> {
-                saveBundleId = app.bundleId;
-                saveAppName = app.name;
-                Intent[] attempts = {new Intent(Intent.ACTION_OPEN_DOCUMENT),
-                                     new Intent(Intent.ACTION_GET_CONTENT)};
-                for (Intent intent : attempts) {
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("*/*");
-                    try {
-                        startActivityForResult(intent, REQUEST_IMPORT_SAVE);
-                        return;
-                    } catch (ActivityNotFoundException | SecurityException e) {
-                        // Try the next one.
-                    }
+        GameDialog dialog = new GameDialog(this, getString(R.string.import_save_title, app.name));
+        dialog.message(getString(R.string.import_save_message, SAVE_BACKUPS_DIR));
+        dialog.action(R.string.cancel, false, null);
+        dialog.action(R.string.choose_file, true, () -> {
+            saveBundleId = app.bundleId;
+            saveAppName = app.name;
+            Intent[] attempts = {new Intent(Intent.ACTION_OPEN_DOCUMENT),
+                                 new Intent(Intent.ACTION_GET_CONTENT)};
+            for (Intent intent : attempts) {
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                try {
+                    startActivityForResult(intent, REQUEST_IMPORT_SAVE);
+                    return;
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    // Try the next one.
                 }
-                Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
-            })
-            .setNegativeButton(R.string.cancel, null)
-            .show();
+            }
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+        });
+        dialog.show();
     }
 
     // ---- PSP saves (Monster Hunter Portable 2nd G, Freedom Unite) ----
@@ -2990,38 +3217,39 @@ public class LauncherActivity extends Activity {
         if (info == null) {
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.update_title, info.version))
-            .setMessage(plainNotes(info.notes))
-            .setPositiveButton(R.string.download_apk, (dialog, which) -> {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)));
-                } catch (ActivityNotFoundException e) {
-                    Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show();
-                }
-            })
-            .setNegativeButton(R.string.later, null)
-            .setNeutralButton(R.string.ignore_version, (dialog, which) -> {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString(PREF_IGNORED_VERSION, info.version).apply();
-                showUpdateBanner();
-            })
-            .show();
+        GameDialog dialog = new GameDialog(this, getString(R.string.update_title, info.version));
+        dialog.message(plainNotes(info.notes));
+        dialog.action(R.string.ignore_version, false, () -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_IGNORED_VERSION, info.version).apply();
+            showUpdateBanner();
+        });
+        dialog.action(R.string.download_apk, true, () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show();
+            }
+        });
+        dialog.show();
     }
 
-    private enum Icon { ADD, CLOSE, SEARCH, FILTER, STAR, NEXT, GAME }
+    private enum Icon { ADD, CLOSE, SEARCH, FILTER, STAR, STAR_FILLED, PLAY, MORE, NEXT, GAME }
 
     private static class LibraryIcon extends Drawable {
         private final Icon icon;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         LibraryIcon(Icon icon, int color) {
             this.icon = icon;
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.8f);
+            paint.setStrokeWidth(1.9f);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
+            fill.setColor(color);
+            fill.setStyle(Paint.Style.FILL);
         }
 
         @Override
@@ -3049,6 +3277,7 @@ public class LauncherActivity extends Activity {
                     canvas.drawLine(10, 18, 14, 18, paint);
                     break;
                 case STAR:
+                case STAR_FILLED: {
                     Path star = new Path();
                     star.moveTo(12, 3);
                     star.lineTo(15, 9);
@@ -3061,7 +3290,22 @@ public class LauncherActivity extends Activity {
                     star.lineTo(2.5f, 10);
                     star.lineTo(9, 9);
                     star.close();
-                    canvas.drawPath(star, paint);
+                    canvas.drawPath(star, icon == Icon.STAR_FILLED ? fill : paint);
+                    break;
+                }
+                case PLAY: {
+                    Path play = new Path();
+                    play.moveTo(7, 5);
+                    play.lineTo(19, 12);
+                    play.lineTo(7, 19);
+                    play.close();
+                    canvas.drawPath(play, fill);
+                    break;
+                }
+                case MORE:
+                    canvas.drawCircle(6, 12, 1.8f, fill);
+                    canvas.drawCircle(12, 12, 1.8f, fill);
+                    canvas.drawCircle(18, 12, 1.8f, fill);
                     break;
                 case GAME:
                     canvas.drawRoundRect(3, 6, 21, 18, 5, 5, paint);
@@ -3078,9 +3322,9 @@ public class LauncherActivity extends Activity {
             canvas.restore();
         }
 
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); fill.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); fill.setColorFilter(filter); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         @Override public int getIntrinsicWidth() { return 24; }
         @Override public int getIntrinsicHeight() { return 24; }
     }

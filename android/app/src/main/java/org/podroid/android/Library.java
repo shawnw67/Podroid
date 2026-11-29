@@ -130,9 +130,12 @@ final class Library {
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(Long.toString(total).getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
+            tmp.delete();
             return;
         }
-        tmp.renameTo(file);
+        if (!tmp.renameTo(file)) {
+            tmp.delete();
+        }
     }
 
     // ---- Text ----

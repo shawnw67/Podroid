@@ -98,6 +98,10 @@
             android:launchMode="singleTask"
             android:process=":game"
             android:preferMinimalPostProcessing="true">
+            <!-- Keep the guest's requested orientation on Android 16 large screens. -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
             <!-- Let Android know that we can handle some USB devices and should receive this event -->
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
@@ -136,6 +140,12 @@
                 <data android:scheme="${applicationId}.files" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="org.podroid.android.GameReportProvider"
+            android:authorities="${applicationId}.reports"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <provider
             android:name="org.podroid.android.DocumentsProvider"
