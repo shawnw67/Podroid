@@ -66,6 +66,8 @@ final class GameMenu {
     private FrameLayout handle;
     private View handleDot;
     private boolean handlePositioned;
+    private int handleHostWidth;
+    private int handleHostHeight;
     private boolean closing;
     private Dialog dialog;
     private Bitmap frame;
@@ -290,9 +292,20 @@ final class GameMenu {
         if (!handlePositioned) {
             handlePositioned = true;
             setHandlePosition(host.getWidth() - width - rightSafeMargin(), topSafeMargin());
+        } else if (handleHostWidth != host.getWidth() || handleHostHeight != host.getHeight()) {
+            boolean dockedRight = handle.getX() + width / 2f >= handleHostWidth / 2f;
+            int height = handle.getHeight() > 0 ? handle.getHeight() : dp(42);
+            float oldRange = Math.max(1, handleHostHeight - height);
+            float newRange = Math.max(0, host.getHeight() - height);
+            float x = dockedRight
+                ? host.getWidth() - width - rightSafeMargin()
+                : leftSafeMargin();
+            setHandlePosition(x, handle.getY() / oldRange * newRange);
         } else {
             setHandlePosition(handle.getX(), handle.getY());
         }
+        handleHostWidth = host.getWidth();
+        handleHostHeight = host.getHeight();
     }
 
     private void updateHandleIndicator() {

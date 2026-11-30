@@ -16,7 +16,7 @@ use crate::abi::{CallFromHost, GuestFunction};
 use crate::audio::openal::OpenALManager;
 use crate::cpu::Cpu;
 use crate::libc::semaphore::sem_t;
-use crate::mem::{GuestUSize, MutPtr, MutVoidPtr};
+use crate::mem::{ConstPtr, GuestUSize, MutPtr, MutVoidPtr};
 use crate::{
     abi, bundle, cpu, dyld, frameworks, fs, gdb, image, libc, mach_o, mem, objc, options, stack,
     window,
@@ -493,6 +493,8 @@ impl Environment {
             /* slide: */ 0,
         )
         .map_err(|e| format!("Could not load executable: {e}"))?;
+
+        patch_kofi_2012_save_bug(&bundle, &mut mem);
 
         if options.p2g_wide_screen {
             crate::frameworks::opengles::validate_p2g_wide(&mem)?;
@@ -2231,6 +2233,92 @@ impl Drop for Environment {
         }
         ENVIRONMENT_INSTANCE_EXISTS.store(false, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// KOF-i 2012 v1.0.1 (`kofi_t2`) has a save/load bug on a clean Documents
+/// directory (without a pre-existing `savedata.dat`):
+/// 1. `initDefaultSaveData` (`0x500a0`) writes a 4-byte header (`40 00 01 00`)
+///    via `0x4fa48` and then calls `saveSaveData` (`0x4ff40`).
+/// 2. `saveSaveData` tries to decompress the existing `savedata.dat` starting
+///    at offset 8 (`0x4fb58`) so it can skip redundant writes via `memcmp`,
+///    but aborts and returns 0 (`beq 0x5008e`) when reading fails instead of
+///    proceeding to write the new save. `savedata.dat` therefore stays stuck at
+///    4 bytes forever.
+/// 3. On the next launch, `loadOrInitSaveData` (`0x501a0`) sees header flag
+///    `0x40`, ignores `loadSaveData` (`0x4fbf8`) returning 0, sums the zeroed
+///    in-memory save buffer (`0 == csum (0)`), and skips `initDefaultSaveData`.
+///    That leaves the virtual pad opacity at `0.0` and all buttons disabled,
+///    so no virtual stick or buttons render in battle.
+///
+/// Verify both Thumb-2 instruction sequences before patching either site:
+/// - At `0x4ffc4..0x4ffd0`: compute `r10 = r4 + 0x1ef0` first and branch to
+///   `0x4ffe4` (`cbz r0, 0x4ffe4`) when `0x4fb58` fails so the save proceeds.
+/// - At `0x5022a..0x50244`: check `cbz r0, 0x50264` after `bl 0x4fbf8` so a
+///   truncated/unreadable `savedata.dat` triggers `initDefaultSaveData`.
+fn patch_kofi_2012_save_bug(bundle: &bundle::Bundle, mem: &mut mem::Mem) {
+    if !bundle.executable_path().as_str().ends_with("/kofi_t2") {
+        return;
+    }
+
+    const SAVE_CHECK_ADDR: u32 = 0x04ffc0;
+    const EXPECTED_SAVE_BYTES: [u8; 36] = [
+        0xff, 0xf7, 0xca, 0xfd, 0x00, 0x28, 0x62, 0xd0, 0x41, 0xf6, 0xf0, 0x68, 0x04, 0xeb, 0x08,
+        0x0a, 0x02, 0xa8, 0x48, 0xf2, 0xb0, 0x52, 0x51, 0x46, 0x4f, 0xf0, 0x01, 0x08, 0x72, 0xf3,
+        0xc2, 0xef, 0x00, 0x28, 0x54, 0xd0,
+    ];
+    const PATCH_SAVE_ADDR: u32 = 0x04ffc4;
+    const PATCH_SAVE_BYTES: [u8; 12] = [
+        0x41, 0xf6, 0xf0, 0x68, // movw r8, #0x1ef0
+        0x04, 0xeb, 0x08, 0x0a, // add.w r10, r4, r8
+        0x50, 0xb1, // cbz r0, 0x4ffe4
+        0x00, 0xbf, // nop
+    ];
+
+    const LOAD_CHECK_ADDR: u32 = 0x05021c;
+    const EXPECTED_LOAD_BYTES: [u8; 44] = [
+        0x1b, 0xf0, 0x40, 0x0f, 0x20, 0xd0, 0x20, 0x46, 0x04, 0x9d, 0xff, 0xf7, 0xe7, 0xfc, 0x41,
+        0xf6, 0xf0, 0x60, 0x00, 0x21, 0x20, 0x44, 0x48, 0xf2, 0xb0, 0x52, 0x0b, 0x46, 0x10, 0xf8,
+        0x01, 0xc0, 0x01, 0x31, 0x91, 0x42, 0x63, 0x44, 0xf9, 0xd1, 0xab, 0x42, 0x10, 0xd0,
+    ];
+    const PATCH_LOAD_ADDR: u32 = 0x05022a;
+    const PATCH_LOAD_BYTES: [u8; 26] = [
+        0xd8, 0xb1, // cbz r0, 0x50264
+        0x41, 0xf6, 0xf0, 0x60, // movw r0, #0x1ef0
+        0x20, 0x44, // add r0, r4
+        0x48, 0xf2, 0xb0, 0x52, // movw r2, #0x85b0
+        0x00, 0x23, // movs r3, #0
+        0x10, 0xf8, 0x01, 0xcb, // ldrb r12, [r0], #1
+        0x01, 0x3a, // subs r2, #1
+        0x63, 0x44, // add r3, r12
+        0xfa, 0xd1, // bne 0x50238
+        0x00, 0xbf, // nop
+    ];
+
+    if mem.get_bytes_fallible(
+        ConstPtr::from_bits(SAVE_CHECK_ADDR),
+        EXPECTED_SAVE_BYTES.len().try_into().unwrap(),
+    ) != Some(&EXPECTED_SAVE_BYTES)
+        || mem.get_bytes_fallible(
+            ConstPtr::from_bits(LOAD_CHECK_ADDR),
+            EXPECTED_LOAD_BYTES.len().try_into().unwrap(),
+        ) != Some(&EXPECTED_LOAD_BYTES)
+    {
+        return;
+    }
+
+    log!(
+        "Applying game-specific workaround for KOF-i 2012: fixing savedata.dat initial write and truncated-save recovery."
+    );
+    mem.bytes_at_mut(
+        MutPtr::from_bits(PATCH_SAVE_ADDR),
+        PATCH_SAVE_BYTES.len().try_into().unwrap(),
+    )
+    .copy_from_slice(&PATCH_SAVE_BYTES);
+    mem.bytes_at_mut(
+        MutPtr::from_bits(PATCH_LOAD_ADDR),
+        PATCH_LOAD_BYTES.len().try_into().unwrap(),
+    )
+    .copy_from_slice(&PATCH_LOAD_BYTES);
 }
 
 #[cfg(test)]

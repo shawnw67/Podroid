@@ -37,6 +37,7 @@ pub const CONSTANTS: ConstantExports = &[(
 struct NSKeyedUnarchiverHostObject {
     plist: Dictionary,
     current_key: Option<Uid>,
+    finished: bool,
     /// linear map of Uid => id
     already_unarchived: Vec<Option<id>>,
     /// Something responding to NSKeyedUnarchiverDelegate
@@ -58,6 +59,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let unarchiver = Box::new(NSKeyedUnarchiverHostObject {
         plist: Dictionary::new(),
         current_key: None,
+        finished: false,
         already_unarchived: Vec::new(),
         delegate: nil,
         temporary_buffers: Vec::new(),
@@ -108,6 +110,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     host_obj.plist = plist;
 
     this
+}
+
+- (())finishDecoding {
+    // Decoding is eager. Keep returned byte buffers valid until deallocation.
+    borrow_host_obj(env, this).finished = true;
 }
 
 - (())dealloc {
@@ -259,6 +266,9 @@ fn borrow_host_obj(env: &mut Environment, unarchiver: id) -> &mut NSKeyedUnarchi
 fn get_value_to_decode_for_key(env: &mut Environment, unarchiver: id, key: id) -> Option<&Value> {
     let key = to_rust_string(env, key); // TODO: avoid copying string
     let host_obj = borrow_host_obj(env, unarchiver);
+    if host_obj.finished {
+        return None;
+    }
     let scope = match host_obj.current_key {
         Some(current_uid) => {
             &host_obj.plist["$objects"].as_array().unwrap()[current_uid.get() as usize]
@@ -421,8 +431,11 @@ pub fn decode_current_data(env: &mut Environment, unarchiver: id, is_mutable: bo
         .bytes_at_mut(guest_bytes.cast(), len)
         .copy_from_slice(bytes.as_slice());
 
-    assert!(is_mutable); // TODO
-    let data: id = msg_class![env; NSMutableData alloc];
+    let data: id = if is_mutable {
+        msg_class![env; NSMutableData alloc]
+    } else {
+        msg_class![env; NSData alloc]
+    };
     msg![env; data initWithBytesNoCopy:guest_bytes length:len freeWhenDone:true]
 }
 

@@ -21,9 +21,9 @@ use super::cg_gradient::{
 use super::cg_image::{
     self, kCGBitmapAlphaInfoMask, kCGBitmapByteOrderMask, kCGImageAlphaFirst, kCGImageAlphaLast,
     kCGImageAlphaNone, kCGImageAlphaNoneSkipFirst, kCGImageAlphaNoneSkipLast, kCGImageAlphaOnly,
-    kCGImageAlphaPremultipliedFirst, kCGImageAlphaPremultipliedLast, kCGImageByteOrder32Big,
-    kCGImageByteOrder32Little, kCGImageByteOrderDefault, CGBitmapInfo, CGImageAlphaInfo,
-    CGImageRef,
+    kCGImageAlphaPremultipliedFirst, kCGImageAlphaPremultipliedLast, kCGImageByteOrder16Little,
+    kCGImageByteOrder32Big, kCGImageByteOrder32Little, kCGImageByteOrderDefault, CGBitmapInfo,
+    CGImageAlphaInfo, CGImageRef,
 };
 use super::cg_path::{self, Path};
 use super::{CGFloat, CGPoint, CGRect, CGSize};
@@ -66,19 +66,27 @@ pub fn CGBitmapContextCreate(
     color_space: CGColorSpaceRef,
     bitmap_info: u32,
 ) -> CGContextRef {
-    assert!(bits_per_component == 8); // TODO: support other bit depths
-
     let color_space = env.objc.borrow::<CGColorSpaceHostObject>(color_space).name;
-
-    let component_count = match color_space {
-        kCGColorSpaceGenericRGB => components_for_rgb(bitmap_info).unwrap(),
-        kCGColorSpaceGenericGray => components_for_gray(bitmap_info).unwrap(),
-        _ => unimplemented!("support other color spaces"),
+    let bytes_per_pixel = if bits_per_component == 5
+        && color_space == kCGColorSpaceGenericRGB
+        && bitmap_info == kCGImageByteOrder16Little | kCGImageAlphaNoneSkipFirst
+    {
+        2
+    } else {
+        assert_eq!(
+            bits_per_component, 8,
+            "Unsupported bitmap format {bitmap_info:#x}"
+        );
+        match color_space {
+            kCGColorSpaceGenericRGB => components_for_rgb(bitmap_info).unwrap(),
+            kCGColorSpaceGenericGray => components_for_gray(bitmap_info).unwrap(),
+            _ => unimplemented!("support other color spaces"),
+        }
     };
 
     let (data, data_is_owned, bytes_per_row) = if data.is_null() {
         let bytes_per_row = if bytes_per_row == 0 {
-            width.checked_mul(component_count).unwrap()
+            width.checked_mul(bytes_per_pixel).unwrap()
         } else {
             bytes_per_row
         };
@@ -89,6 +97,9 @@ pub fn CGBitmapContextCreate(
         assert!(bytes_per_row != 0);
         (data, false, bytes_per_row)
     };
+    assert!(
+        bits_per_component != 5 || width.checked_mul(bytes_per_pixel).unwrap() <= bytes_per_row
+    );
 
     let host_object = CGContextHostObject {
         subclass: CGContextSubclass::CGBitmapContext(
@@ -168,8 +179,7 @@ pub fn CGBitmapContextCreateImage(env: &mut Environment, context: CGContextRef) 
     cg_image::from_image(env, Image::from_pixel_vec(pixels, (width, height)))
 }
 
-/// Get a copy of a 32-bit RGB bitmap context's pixels, converted to RGBA8
-/// (big-endian) order if needed.
+/// Get a copy of an RGB bitmap context's pixels, converted to RGBA8.
 pub fn get_rgba8_pixels(
     objc: &ObjC,
     mem: &Mem,
@@ -177,6 +187,18 @@ pub fn get_rgba8_pixels(
 ) -> (GuestUSize, GuestUSize, Vec<u8>) {
     let host_obj = objc.borrow::<CGContextHostObject>(context);
     let CGContextSubclass::CGBitmapContext(bitmap_data) = host_obj.subclass;
+    if bitmap_data.bits_per_component == 5 {
+        let mut pixels = Vec::with_capacity((bitmap_data.width * bitmap_data.height * 4) as usize);
+        let row_bytes = bitmap_data.width * 2;
+        for y in 0..bitmap_data.height {
+            let row = bitmap_data.data.cast::<u8>().cast_const() + y * bitmap_data.bytes_per_row;
+            for &raw in mem.bytes_at(row, row_bytes).as_chunks::<2>().0 {
+                let [r, g, b] = unpack_rgb555(u16::from_le_bytes(raw));
+                pixels.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        return (bitmap_data.width, bitmap_data.height, pixels);
+    }
     assert!(
         bitmap_data.bits_per_component == 8
             && bitmap_data.bytes_per_row == bitmap_data.width * 4
@@ -261,6 +283,9 @@ fn components_for_gray(bitmap_info: CGBitmapInfo) -> Result<GuestUSize, ()> {
 }
 
 fn bytes_per_pixel(data: &CGBitmapContextData) -> GuestUSize {
+    if data.bits_per_component == 5 {
+        return 2;
+    }
     if let Some(layout) = data.layout {
         return layout.bytes_per_pixel;
     }
@@ -363,6 +388,9 @@ impl CGBitmapContextData {
     /// changing the format fields.
     fn with_layout(mut self) -> Self {
         self.layout = None;
+        if self.bits_per_component == 5 {
+            return self;
+        }
         self.layout = Some(PixelLayout {
             offsets: pixel_offsets(&self),
             bytes_per_pixel: bytes_per_pixel(&self),
@@ -444,12 +472,24 @@ fn gamma_encode_u8(v: f32) -> u8 {
     (t.partition_point(|&th| th <= v) - 1) as u8
 }
 
+fn unpack_rgb555(pixel: u16) -> [u8; 3] {
+    [10, 5, 0].map(|shift| {
+        let channel = ((pixel >> shift) & 31) as u8;
+        (channel << 3) | (channel >> 2)
+    })
+}
+
 /// Get gamma-decoded RGBA value.
 fn get_pixel(
     data: &CGBitmapContextData,
     pixels: &mut [u8],
     first_component_idx: usize,
 ) -> (f32, f32, f32, f32) {
+    if data.bits_per_component == 5 {
+        let raw = pixels[first_component_idx..][..2].try_into().unwrap();
+        let [r, g, b] = unpack_rgb555(u16::from_le_bytes(raw)).map(gamma_decode_u8);
+        return (r, g, b, 1.0);
+    }
     let pixel_offset = pixel_offsets(data);
     (
         gamma_decode_u8(pixels[first_component_idx + pixel_offset.0]),
@@ -511,6 +551,13 @@ fn put_pixel(
     } else {
         pixel
     };
+
+    if data.bits_per_component == 5 {
+        let [r, g, b] = [r, g, b].map(|channel| u16::from(gamma_encode_u8(channel)) >> 3);
+        let raw = (r << 10) | (g << 5) | b;
+        pixels[first_component_idx..][..2].copy_from_slice(&raw.to_le_bytes());
+        return;
+    }
 
     // Alpha is always linear.
     let pixel_offset = pixel_offsets(data);
@@ -644,6 +691,9 @@ impl CGBitmapContextDrawer<'_> {
     /// The byte offsets within a pixel that drawing writes to.
     fn component_offsets(&self) -> Vec<usize> {
         let data = &self.bitmap_info;
+        if data.bits_per_component == 5 {
+            return vec![0, 1];
+        }
         if data.alpha_info == kCGImageAlphaOnly {
             return vec![0];
         }

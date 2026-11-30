@@ -257,10 +257,20 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 // NSCoding implementation
+- (())encodeWithCoder:(id)coder {
+    let data = env.objc.borrow::<NSDataHostObject>(this);
+    let bytes: ConstPtr<u8> = data.bytes.cast_const().cast();
+    let length = data.length;
+    let key = ns_string::get_static_str(env, "NS.data");
+    () = msg![env; coder encodeBytes:bytes length:length forKey:key];
+}
+
 - (id)initWithCoder:(id)coder {
+    let mutable_class = env.objc.get_known_class("NSMutableData", &mut env.mem);
+    let is_mutable: bool = msg![env; this isKindOfClass:mutable_class];
     release(env, this);
     // Note: Assuming NSKeyedUnarchiver as coder here
-    decode_current_data(env, coder, /* is_mutable: */ true)
+    decode_current_data(env, coder, is_mutable)
 }
 
 - (id)mutableCopyWithZone:(NSZonePtr)_zone {

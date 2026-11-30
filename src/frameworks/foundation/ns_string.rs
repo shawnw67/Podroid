@@ -683,14 +683,20 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (NSComparisonResult)compare:(id)other options:(NSStringCompareOptions)mask { // NSString*
-    fn ascii_number(iter: &mut Peekable<CodeUnitIterator>, leftmost_digit: char) -> u32 {
-        let mut num = leftmost_digit.to_digit(10).unwrap();
+    fn ascii_digits(iter: &mut Peekable<CodeUnitIterator>, leftmost_digit: char) -> Vec<u8> {
+        let mut digits = Vec::new();
+        if leftmost_digit != '0' {
+            digits.push(leftmost_digit as u8);
+        }
         while let Some(a_digit_char) = iter.next_if(
             |&x| char::from_u32(x as u32).is_some_and(|y| y.is_ascii_digit())
         ) {
-            num = num * 10 + char::from_u32(a_digit_char as u32).unwrap().to_digit(10).unwrap();
+            let digit = a_digit_char as u8;
+            if !digits.is_empty() || digit != b'0' {
+                digits.push(digit);
+            }
         }
-        num
+        digits
     }
 
     assert_ne!(other, nil);
@@ -741,10 +747,10 @@ pub const CLASSES: ClassExports = objc_classes! {
                 };
 
                 if a_c.is_ascii_digit() && b_c.is_ascii_digit() {
-                    let a_int = ascii_number(&mut a_iter, a_c);
-                    let b_int = ascii_number(&mut b_iter, b_c);
+                    let a_digits = ascii_digits(&mut a_iter, a_c);
+                    let b_digits = ascii_digits(&mut b_iter, b_c);
 
-                    let numeric_order = a_int.cmp(&b_int);
+                    let numeric_order = a_digits.len().cmp(&b_digits.len()).then_with(|| a_digits.cmp(&b_digits));
                     if numeric_order != std::cmp::Ordering::Equal {
                         return from_rust_ordering(numeric_order);
                     }

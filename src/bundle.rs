@@ -425,13 +425,19 @@ impl Bundle {
     }
 
     pub fn startup_orientation(&self, family: DeviceFamily) -> DeviceOrientation {
-        let orientations = (family == DeviceFamily::iPad)
-            .then(|| self.plist.get("UISupportedInterfaceOrientations~ipad"))
-            .flatten()
-            .or_else(|| self.plist.get("UISupportedInterfaceOrientations"))
-            .and_then(Value::as_array);
-        if let Some(orientations) = orientations {
-            return Self::preferred_orientation(orientations.iter().filter_map(Value::as_string));
+        for key in (family == DeviceFamily::iPad)
+            .then_some("UISupportedInterfaceOrientations~ipad")
+            .into_iter()
+            .chain(["UISupportedInterfaceOrientations"])
+        {
+            let Some(orientations) = self.plist.get(key).and_then(Value::as_array) else {
+                continue;
+            };
+            if let Some(orientation) =
+                Self::preferred_orientation(orientations.iter().filter_map(Value::as_string))
+            {
+                return orientation;
+            }
         }
 
         // Older games use a single orientation or a comma-separated list.
@@ -440,14 +446,16 @@ impl Bundle {
             .get("UIInterfaceOrientation")
             .and_then(Value::as_string)
             .unwrap_or_default();
-        Self::preferred_orientation(legacy.split(','))
+        Self::preferred_orientation(legacy.split(',')).unwrap_or(DeviceOrientation::Portrait)
     }
 
-    fn preferred_orientation<'a>(orientations: impl Iterator<Item = &'a str>) -> DeviceOrientation {
+    fn preferred_orientation<'a>(
+        orientations: impl Iterator<Item = &'a str>,
+    ) -> Option<DeviceOrientation> {
         let mut first_supported = None;
         for orientation in orientations {
             let orientation = match orientation.trim() {
-                "UIInterfaceOrientationPortrait" => return DeviceOrientation::Portrait,
+                "UIInterfaceOrientationPortrait" => return Some(DeviceOrientation::Portrait),
                 "UIInterfaceOrientationPortraitUpsideDown" => DeviceOrientation::PortraitUpsideDown,
                 // Interface orientation describes content rotation, which is
                 // opposite to the corresponding device rotation.
@@ -459,7 +467,7 @@ impl Bundle {
             };
             first_supported.get_or_insert(orientation);
         }
-        first_supported.unwrap_or(DeviceOrientation::Portrait)
+        first_supported
     }
 
     pub fn device_family_array(&self) -> Vec<DeviceFamily> {
@@ -585,6 +593,36 @@ fn launch_image_sizes(plist: &Dictionary) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod display_support_tests {
     use super::*;
+
+    #[test]
+    fn startup_orientation_uses_legacy_declaration_when_modern_array_is_empty() {
+        let mut bundle = Bundle::new_fake_bundle();
+        bundle.plist.insert(
+            "UISupportedInterfaceOrientations".into(),
+            Value::Array(vec![]),
+        );
+        bundle.plist.insert(
+            "UIInterfaceOrientation".into(),
+            Value::String("UIInterfaceOrientationLandscapeRight".into()),
+        );
+        assert_eq!(
+            bundle.startup_orientation(DeviceFamily::iPhone),
+            DeviceOrientation::LandscapeLeft
+        );
+
+        bundle.plist.insert(
+            "UISupportedInterfaceOrientations".into(),
+            Value::Array(vec![Value::String("UIInterfaceOrientationPortrait".into())]),
+        );
+        bundle.plist.insert(
+            "UISupportedInterfaceOrientations~ipad".into(),
+            Value::Array(vec![]),
+        );
+        assert_eq!(
+            bundle.startup_orientation(DeviceFamily::iPad),
+            DeviceOrientation::Portrait
+        );
+    }
 
     #[test]
     fn launcher_icon_uses_store_artwork_or_largest_valid_bundle_icon() {

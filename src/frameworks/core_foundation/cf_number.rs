@@ -12,7 +12,7 @@ use super::cf_allocator::{kCFAllocatorDefault, CFAllocatorRef};
 use super::{CFComparisonResult, CFIndex, CFTypeRef};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::foundation::ns_value::is_conversion_lossless;
-use crate::mem::{ConstVoidPtr, MutVoidPtr};
+use crate::mem::{ConstPtr, ConstVoidPtr, MutVoidPtr};
 use crate::objc::{id, msg, msg_class, retain};
 use crate::Environment;
 
@@ -73,6 +73,19 @@ fn CFNumberCreate(
     }
 }
 
+fn CFNumberGetType(env: &mut Environment, num: CFNumberRef) -> CFNumberType {
+    let encoding: ConstPtr<u8> = msg![env; num objCType];
+    match env.mem.read(encoding) {
+        b'B' | b'c' | b'C' => kCFNumberSInt8Type,
+        b's' | b'S' => kCFNumberSInt16Type,
+        b'i' | b'I' | b'l' | b'L' => kCFNumberSInt32Type,
+        b'q' | b'Q' => kCFNumberSInt64Type,
+        b'f' => kCFNumberFloat32Type,
+        b'd' => kCFNumberFloat64Type,
+        encoding => unimplemented!("CFNumber storage encoding {:?}", encoding as char),
+    }
+}
+
 fn CFNumberGetValue(
     env: &mut Environment,
     num: CFNumberRef,
@@ -97,6 +110,16 @@ fn CFNumberGetValue(
         }
         kCFNumberFloat32Type | kCFNumberFloatType => {
             let val: f32 = msg![env; num floatValue];
+            env.mem.write(value_ptr.cast(), val);
+            is_conversion_lossless(env, num, type_)
+        }
+        kCFNumberSInt64Type | kCFNumberLongLongType => {
+            let val: i64 = msg![env; num longLongValue];
+            env.mem.write(value_ptr.cast(), val);
+            is_conversion_lossless(env, num, type_)
+        }
+        kCFNumberFloat64Type | kCFNumberDoubleType => {
+            let val: f64 = msg![env; num doubleValue];
             env.mem.write(value_ptr.cast(), val);
             is_conversion_lossless(env, num, type_)
         }
@@ -165,6 +188,7 @@ pub const CONSTANTS: ConstantExports = &[
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFNumberCreate(_, _, _)),
+    export_c_func!(CFNumberGetType(_)),
     export_c_func!(CFNumberGetValue(_, _, _)),
     export_c_func!(CFNumberCompare(_, _, _)),
     export_c_func!(CFBooleanGetValue(_)),

@@ -10,7 +10,7 @@ use crate::frameworks::foundation::ns_string::to_rust_string;
 use crate::objc::{
     autorelease, id, nil, objc_classes, release, ClassExports, HostObject, NSZonePtr,
 };
-use crate::{msg, msg_class, todo_objc_setter};
+use crate::{msg, msg_class};
 
 type NSURLRequestCachePolicy = NSUInteger;
 const NSURLRequestUseProtocolCachePolicy: NSURLRequestCachePolicy = 0;
@@ -20,6 +20,7 @@ struct NSURLRequestHostObject {
     url: id,
     cache_policy: NSURLRequestCachePolicy,
     timeout_interval: NSTimeInterval,
+    should_handle_cookies: bool,
     // Request components
     /// `NSString*`
     http_method: id,
@@ -45,6 +46,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         url: nil,
         cache_policy: NSURLRequestUseProtocolCachePolicy,
         timeout_interval: 60.0,
+        should_handle_cookies: true,
         http_method: ns_string::get_static_str(env, "GET"),
         http_body: nil,
         http_header_fields,
@@ -137,8 +139,28 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)URL {
     env.objc.borrow::<NSURLRequestHostObject>(this).url
 }
+- (id)HTTPMethod {
+    env.objc.borrow::<NSURLRequestHostObject>(this).http_method
+}
+- (id)allHTTPHeaderFields {
+    let fields = env.objc.borrow::<NSURLRequestHostObject>(this).http_header_fields;
+    let snapshot: id = msg![env; fields copy];
+    autorelease(env, snapshot)
+}
 - (id)HTTPBody {
     env.objc.borrow::<NSURLRequestHostObject>(this).http_body
+}
+- (id)HTTPBodyStream {
+    nil
+}
+- (NSTimeInterval)timeoutInterval {
+    env.objc.borrow::<NSURLRequestHostObject>(this).timeout_interval
+}
+- (NSURLRequestCachePolicy)cachePolicy {
+    env.objc.borrow::<NSURLRequestHostObject>(this).cache_policy
+}
+- (bool)HTTPShouldHandleCookies {
+    env.objc.borrow::<NSURLRequestHostObject>(this).should_handle_cookies
 }
 
 - (())dealloc {
@@ -161,8 +183,16 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 @implementation NSMutableURLRequest: NSURLRequest
 
+- (())setTimeoutInterval:(NSTimeInterval)timeout_interval {
+    env.objc.borrow_mut::<NSURLRequestHostObject>(this).timeout_interval = timeout_interval;
+}
+
 - (())setCachePolicy:(NSURLRequestCachePolicy)cache_policy {
-    todo_objc_setter!(this, cache_policy);
+    env.objc.borrow_mut::<NSURLRequestHostObject>(this).cache_policy = cache_policy;
+}
+
+- (())setHTTPShouldHandleCookies:(bool)should_handle_cookies {
+    env.objc.borrow_mut::<NSURLRequestHostObject>(this).should_handle_cookies = should_handle_cookies;
 }
 
 - (())setHTTPMethod:(id)http_method { // NSString *

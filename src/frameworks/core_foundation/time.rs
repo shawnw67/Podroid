@@ -5,7 +5,7 @@
  */
 //! Time things including `CFAbsoluteTime`.
 
-use crate::dyld::{export_c_func, FunctionExports};
+use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::core_foundation::CFTypeRef;
 use crate::frameworks::foundation::NSTimeInterval;
 use crate::libc::time::{time_t, timestamp_to_calendar_date};
@@ -17,6 +17,16 @@ use std::time::{Duration, SystemTime};
 
 /// Seconds between Unix and Apple's epochs
 pub const SECS_FROM_UNIX_TO_APPLE_EPOCHS: u64 = 978_307_200;
+
+pub const CONSTANTS: ConstantExports = &[(
+    "_kCFAbsoluteTimeIntervalSince1970",
+    HostConstant::Custom(|env| {
+        env.mem
+            .alloc_and_write(SECS_FROM_UNIX_TO_APPLE_EPOCHS as f64)
+            .cast_const()
+            .cast_void()
+    }),
+)];
 
 /// The absolute reference date is 1 Jan 2001 00:00:00 GMT
 pub fn apple_epoch() -> SystemTime {

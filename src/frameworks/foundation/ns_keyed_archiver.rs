@@ -27,6 +27,7 @@ use crate::Environment;
 
 struct NSKeyedArchiverHostObject {
     plist: Dictionary,
+    destination: id,  // NSMutableData *
     encoded_data: id, // NSData *
     current_key: Option<Uid>,
     /// map of id => Uid
@@ -80,6 +81,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     already_archived.insert(nil, Uid::new(0));
     env.objc.alloc_object(this, Box::new(NSKeyedArchiverHostObject {
         plist,
+        destination: nil,
         encoded_data: nil,
         current_key: None,
         already_archived
@@ -103,6 +105,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; data writeToFile:file atomically:true]
 }
 
+- (id)initForWritingWithMutableData:(id)destination { // NSMutableData *
+    retain(env, destination);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<NSKeyedArchiverHostObject>(this).destination,
+        destination
+    );
+    release(env, old);
+    this
+}
+
 - (())encodeObject:(id)object // NSCoding *
             forKey:(id)key { // NSString *
     let key = normalize_key(env, key);
@@ -111,31 +123,60 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())encodeInt:(i32)val
          forKey:(id)key {
-    let key = normalize_key(env, key);
-    let scope = get_value_to_encode_for_current_key(env, this);
-    assert!(!scope.contains_key(&key));
-    scope.insert(key, Value::Integer(val.into()));
+    encode_primitive(env, this, key, Value::Integer(val.into()));
+}
+
+- (())encodeInt64:(i64)val
+           forKey:(id)key {
+    encode_primitive(env, this, key, Value::Integer(val.into()));
+}
+
+- (())encodeInteger:(i32)val
+             forKey:(id)key {
+    encode_primitive(env, this, key, Value::Integer(val.into()));
+}
+
+- (())encodeDouble:(f64)val
+            forKey:(id)key {
+    encode_primitive(env, this, key, Value::Real(val));
+}
+
+- (())encodeBool:(bool)val
+          forKey:(id)key {
+    encode_primitive(env, this, key, Value::Boolean(val));
 }
 
 - (())encodeBytes:(ConstPtr<u8>)bytes
            length:(NSUInteger)length
            forKey:(id)key { // NSString *
-    let key = normalize_key(env, key);
-    let data = env.mem.bytes_at(bytes.cast(), length).to_vec();
-    let scope = get_value_to_encode_for_current_key(env, this);
-    assert!(!scope.contains_key(&key));
-    scope.insert(key, Value::Data(data));
+    let data = if length == 0 {
+        Vec::new()
+    } else {
+        env.mem.bytes_at(bytes, length).to_vec()
+    };
+    encode_primitive(env, this, key, Value::Data(data));
 }
 
 - (())finishEncoding {
-    let plist = &env.objc.borrow::<NSKeyedArchiverHostObject>(this).plist;
+    let archiver = env.objc.borrow::<NSKeyedArchiverHostObject>(this);
+    if archiver.encoded_data != nil {
+        return;
+    }
+    let destination = archiver.destination;
     let mut buffer = Vec::new();
     let cursor = Cursor::new(&mut buffer);
-    to_writer_binary(cursor, plist).unwrap();
+    to_writer_binary(cursor, &archiver.plist).unwrap();
     let len = buffer.len() as GuestUSize;
     let guest_buffer = env.mem.alloc(len);
     env.mem.bytes_at_mut(guest_buffer.cast(), len).copy_from_slice(&buffer[..]);
-    let encoded_data: id = msg_class![env; NSData dataWithBytesNoCopy:guest_buffer length:len];
+    let encoded_data: id = if destination == nil {
+        msg_class![env; NSData dataWithBytesNoCopy:guest_buffer length:len]
+    } else {
+        () = msg![env; destination setLength:0u32];
+        () = msg![env; destination appendBytes:(guest_buffer.cast_const().cast::<u8>()) length:len];
+        env.mem.free(guest_buffer);
+        destination
+    };
     env.objc.borrow_mut::<NSKeyedArchiverHostObject>(this).encoded_data = encoded_data;
     retain(env, encoded_data);
 }
@@ -148,14 +189,22 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())dealloc {
-    let NSKeyedArchiverHostObject { encoded_data, .. } = *env.objc.borrow::<NSKeyedArchiverHostObject>(this);
+    let NSKeyedArchiverHostObject { encoded_data, destination, .. } = *env.objc.borrow::<NSKeyedArchiverHostObject>(this);
     release(env, encoded_data);
+    release(env, destination);
     env.objc.dealloc_object(this, &mut env.mem);
 }
 
 @end
 
 };
+
+fn encode_primitive(env: &mut Environment, archiver: id, key: id, value: Value) {
+    let key = normalize_key(env, key);
+    let scope = get_value_to_encode_for_current_key(env, archiver);
+    assert!(!scope.contains_key(&key));
+    scope.insert(key, value);
+}
 
 fn normalize_key(env: &mut Environment, key: id) -> String {
     assert_ne!(key, nil);

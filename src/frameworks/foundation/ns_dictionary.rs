@@ -717,6 +717,24 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; keys objectEnumerator]
 }
 
+- (id)allValues {
+    let keys: id = msg![env; this allKeys];
+    let count: NSUInteger = msg![env; keys count];
+    let mut values = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let key: id = msg![env; keys objectAtIndex:index];
+        let value: id = msg![env; this objectForKey:key];
+        values.push(retain(env, value));
+    }
+    let result = ns_array::from_vec(env, values);
+    autorelease(env, result)
+}
+
+- (id)objectEnumerator {
+    let values: id = msg![env; this allValues];
+    msg![env; values objectEnumerator]
+}
+
 - (())enumerateKeysAndObjectsUsingBlock:(id)block {
     let keys: id = msg![env; this allKeys];
     retain(env, keys);

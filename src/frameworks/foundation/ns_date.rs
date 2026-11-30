@@ -120,7 +120,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)initWithTimeInterval:(NSTimeInterval)secs
                  sinceDate:(id)date { // NSDate *
-    let time_interval = env.objc.borrow_mut::<NSDateHostObject>(date).time_interval + secs;
+    let time_interval: NSTimeInterval = msg![env; date timeIntervalSinceReferenceDate];
+    let time_interval = time_interval + secs;
     env.objc.borrow_mut::<NSDateHostObject>(this).time_interval = time_interval;
     this
 }

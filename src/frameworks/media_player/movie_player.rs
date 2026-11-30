@@ -203,6 +203,7 @@ struct MPMoviePlayerControllerHostObject {
     source_type: NSInteger,
     playback_rate: f32,
     repeat_mode: NSInteger,
+    should_autoplay: bool,
     view: id,
 }
 impl HostObject for MPMoviePlayerControllerHostObject {}
@@ -221,6 +222,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         source_type: 0,
         playback_rate: 1.0,
         repeat_mode: 0,
+        should_autoplay: true,
         view: nil,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
@@ -315,6 +317,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())setControlStyle:(MPMovieControlStyle)style {
     todo_objc_setter!(this, style);
+}
+- (bool)shouldAutoplay {
+    env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).should_autoplay
+}
+- (())setShouldAutoplay:(bool)autoplay {
+    env.objc.borrow_mut::<MPMoviePlayerControllerHostObject>(this).should_autoplay = autoplay;
 }
 - (())setFullscreen:(bool)fullsreen {
     todo_objc_setter!(this, fullsreen);

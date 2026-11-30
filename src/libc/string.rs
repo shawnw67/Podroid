@@ -656,6 +656,29 @@ fn strncat(env: &mut Environment, s1: MutPtr<u8>, s2: ConstPtr<u8>, n: GuestUSiz
 fn strstr(env: &mut Environment, string: ConstPtr<u8>, substring: ConstPtr<u8>) -> ConstPtr<u8> {
     GenericChar::<u8>::strstr(env, string, substring)
 }
+fn strnstr(
+    env: &mut Environment,
+    string: ConstPtr<u8>,
+    substring: ConstPtr<u8>,
+    limit: GuestUSize,
+) -> ConstPtr<u8> {
+    let substring_len = strlen(env, substring);
+    if substring_len == 0 {
+        return string;
+    }
+    if substring_len > limit {
+        return Ptr::null();
+    }
+    let string_len = strnlen(env, string, limit);
+    find_binary(
+        &env.mem,
+        string.cast(),
+        string_len,
+        substring.cast(),
+        substring_len,
+    )
+    .cast()
+}
 fn strchr(env: &mut Environment, path: ConstPtr<u8>, c: u8) -> ConstPtr<u8> {
     GenericChar::<u8>::strchr(env, path, c)
 }
@@ -722,6 +745,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(strncasecmp(_, _, _)),
     export_c_func!(strncat(_, _, _)),
     export_c_func!(strstr(_, _)),
+    export_c_func!(strnstr(_, _, _)),
     export_c_func!(strchr(_, _)),
     export_c_func!(strrchr(_, _)),
     export_c_func!(strpbrk(_, _)),

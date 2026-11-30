@@ -223,7 +223,10 @@ fn fread(
     // final read supplied some bytes (apps distinguish EOF from I/O errors).
     let mut bytes_read = already_read;
     while total_size != 0 {
-        let count = posix_io::read(env, fd, buffer, total_size);
+        // Read in bounded chunks. Some applications request more bytes than
+        // remain in the file, and eagerly mapping the whole request can exceed
+        // the guest address space before the first read reaches EOF.
+        let count = posix_io::read(env, fd, buffer, total_size.min(64 * 1024));
         if count <= 0 {
             break;
         }

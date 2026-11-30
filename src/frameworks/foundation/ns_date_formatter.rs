@@ -12,8 +12,96 @@
 use crate::frameworks::core_foundation::time::CFAbsoluteTimeGetGregorianDate;
 use crate::frameworks::foundation::{ns_string, NSInteger, NSTimeInterval};
 use crate::objc::{
-    autorelease, id, msg, nil, objc_classes, todo_objc_setter, ClassExports, HostObject, NSZonePtr,
+    autorelease, id, msg, msg_class, nil, objc_classes, todo_objc_setter, ClassExports, HostObject,
+    NSZonePtr,
 };
+
+// Parse the numeric Gregorian patterns supported by stringFromDate below.
+fn parse_numeric_date(format: &str, input: &str) -> Option<f64> {
+    let mut parts = [2001_i64, 1, 1, 0, 0, 0];
+    let mut f = format.as_bytes();
+    let mut s = input.as_bytes();
+    while !f.is_empty() {
+        let token = [
+            (b"yyyy".as_slice(), 0),
+            (b"YYYY", 0),
+            (b"MM", 1),
+            (b"dd", 2),
+            (b"HH", 3),
+            (b"mm", 4),
+            (b"ss", 5),
+        ]
+        .into_iter()
+        .find(|(pattern, _)| f.starts_with(pattern));
+        if let Some((pattern, index)) = token {
+            let digits = s.get(..pattern.len())?;
+            if !digits.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            parts[index] = std::str::from_utf8(digits).ok()?.parse().ok()?;
+            f = &f[pattern.len()..];
+            s = &s[pattern.len()..];
+        } else {
+            if f[0].is_ascii_alphabetic() || s.first() != Some(&f[0]) {
+                return None;
+            }
+            f = &f[1..];
+            s = &s[1..];
+        }
+    }
+    if !s.is_empty() {
+        return None;
+    }
+    let [year, month, day, hour, minute, second] = parts;
+    if year < 1 || !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let lengths = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if day < 1 || day > lengths[(month - 1) as usize] {
+        return None;
+    }
+    let years = year - 1;
+    let days = years * 365 + years / 4 - years / 100
+        + years / 400
+        + lengths[..(month - 1) as usize].iter().sum::<i64>()
+        + day
+        - 1;
+    let epoch_days = 2000 * 365 + 2000 / 4 - 2000 / 100 + 2000 / 400;
+    Some(((days - epoch_days) * 86400 + hour * 3600 + minute * 60 + second) as f64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_numeric_date;
+
+    #[test]
+    fn parses_numeric_dates_and_rejects_invalid_values() {
+        assert_eq!(
+            parse_numeric_date("yyyyMMddHHmmss", "20010101000000"),
+            Some(0.0)
+        );
+        assert_eq!(
+            parse_numeric_date("yyyy-MM-dd", "2000-02-29"),
+            Some(-26_524_800.0)
+        );
+        assert_eq!(parse_numeric_date("yyyy-MM-dd", "2001-02-29"), None);
+        assert_eq!(parse_numeric_date("yyyyMMdd", "2001010x"), None);
+    }
+}
 
 struct NSDateFormatterHostObject {
     date_format: Option<id>,
@@ -50,6 +138,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())setTimeZone:(id)time_zone {
     todo_objc_setter!(this, time_zone);
+}
+
+- (())setCalendar:(id)calendar {
+    // Date formatting currently uses the Gregorian calendar.
+    todo_objc_setter!(this, calendar);
+}
+
+- (id)dateFromString:(id)string {
+    if string == nil { return nil; }
+    let format = env.objc.borrow::<NSDateFormatterHostObject>(this).date_format;
+    let Some(format) = format else { return nil; };
+    let format = ns_string::to_rust_string(env, format);
+    let input = ns_string::to_rust_string(env, string);
+    match parse_numeric_date(&format, &input) {
+        Some(seconds) => msg_class![env; NSDate dateWithTimeIntervalSinceReferenceDate:seconds],
+        None => nil,
+    }
 }
 
 - (id)stringFromDate:(id)date {
