@@ -175,6 +175,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())setScreen:(id)screen {
     log_dbg!("[(UIWindow*){:?} setScreen:{:?}]", this, screen);
+    if screen != nil {
+        let bounds: CGRect = msg![env; screen bounds];
+        () = msg![env; this setFrame:bounds];
+    }
 }
 
 // UIResponder implementation

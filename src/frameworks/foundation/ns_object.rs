@@ -17,7 +17,7 @@
 use super::ns_string::{from_rust_string, to_rust_string};
 use super::{NSTimeInterval, NSUInteger};
 use crate::abi::CallFromHost;
-use crate::dyld::{export_c_func, FunctionExports};
+use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::foundation::ns_run_loop::{add_perform_request, cancel_perform_requests};
 use crate::frameworks::foundation::ns_thread::detach_new_thread_inner;
 use crate::libc::semaphore::{host_destroy_semaphore, sem_wait};
@@ -27,6 +27,35 @@ use crate::objc::{
     retain, Class, ClassExports, NSZonePtr, ObjC, TrivialHostObject, SEL,
 };
 use crate::Environment;
+
+pub const NSKeyValueChangeKindKey: &str = "kind";
+pub const NSKeyValueChangeNewKey: &str = "new";
+pub const NSKeyValueChangeOldKey: &str = "old";
+pub const NSKeyValueChangeIndexesKey: &str = "indexes";
+pub const NSKeyValueChangeNotificationIsPriorKey: &str = "notificationIsPrior";
+
+pub const CONSTANTS: ConstantExports = &[
+    (
+        "_NSKeyValueChangeKindKey",
+        HostConstant::NSString(NSKeyValueChangeKindKey),
+    ),
+    (
+        "_NSKeyValueChangeNewKey",
+        HostConstant::NSString(NSKeyValueChangeNewKey),
+    ),
+    (
+        "_NSKeyValueChangeOldKey",
+        HostConstant::NSString(NSKeyValueChangeOldKey),
+    ),
+    (
+        "_NSKeyValueChangeIndexesKey",
+        HostConstant::NSString(NSKeyValueChangeIndexesKey),
+    ),
+    (
+        "_NSKeyValueChangeNotificationIsPriorKey",
+        HostConstant::NSString(NSKeyValueChangeNotificationIsPriorKey),
+    ),
+];
 
 /// Run the constructors of an object's C++ ivars, like the iPhone OS runtime
 /// does when allocating an object (the compiler generates a `.cxx_construct`

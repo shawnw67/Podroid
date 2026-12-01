@@ -11,6 +11,7 @@ use crate::dyld::HostDylib;
 use crate::objc::autorelease;
 use crate::objc::id;
 use crate::objc::msg_class;
+use crate::objc::nil;
 use crate::objc::HostObject;
 use crate::objc::NSZonePtr;
 use crate::objc::{objc_classes, ClassExports};
@@ -30,23 +31,126 @@ const CLASSES: ClassExports = objc_classes! {
 
 @implementation CMMotionManager: NSObject
 
++ (id)allocWithZone:(NSZonePtr)_zone {
+    let host_object = Box::new(CMMotionManagerHostObject {
+        last_acceleration: CMAcceleration {
+            x: 0.0,
+            y: 0.0,
+            z: -1.0,
+        },
+        start_time: Some(Instant::now()),
+        ..Default::default()
+    });
+    env.objc.alloc_object(this, host_object, &mut env.mem)
+}
+
 - (bool)isGyroAvailable {
     // It could make sense to implement gyroscope support at least for Android.
     log!("TODO: [(CMMotionManager *){:?} isGyroAvailable] -> false", this);
     false
 }
+- (bool)isGyroActive {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).gyro_active
+}
+- (f64)gyroUpdateInterval {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).gyro_update_interval
+}
+- (())setGyroUpdateInterval:(f64)interval {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).gyro_update_interval = interval;
+}
+- (())startGyroUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).gyro_active = true;
+}
+- (())stopGyroUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).gyro_active = false;
+}
+- (id)gyroData {
+    if !env.objc.borrow::<CMMotionManagerHostObject>(this).gyro_active {
+        return nil;
+    }
+    let data: id = msg_class![env; CMGyroData new];
+    autorelease(env, data)
+}
+
 - (bool)isDeviceMotionAvailable {
     log!("TODO: [(CMMotionManager *){:?} isDeviceMotionAvailable] -> false", this);
     // According to docs, this is functionally equivalent to `isGyroAvailable`
     // method. (All devices have accelerometer, but only some do have gyro).
     false
 }
+- (bool)isDeviceMotionActive {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).device_motion_active
+}
+- (f64)deviceMotionUpdateInterval {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).device_motion_update_interval
+}
+- (())setDeviceMotionUpdateInterval:(f64)interval {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).device_motion_update_interval = interval;
+}
+- (())startDeviceMotionUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).device_motion_active = true;
+}
+- (())stopDeviceMotionUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).device_motion_active = false;
+}
+- (id)deviceMotion {
+    if !env.objc.borrow::<CMMotionManagerHostObject>(this).device_motion_active {
+        return nil;
+    }
+    let data: id = msg_class![env; CMDeviceMotion new];
+    autorelease(env, data)
+}
+
 - (bool)isAccelerometerAvailable {
     // According to https://developer.apple.com/documentation/coremotion/getting-raw-accelerometer-events?language=objc,
     // every iOS device has an accelerometer, but on real hardware this method
     // can still return false if the device isn't ready to produce data yet.
     // Here we always return true since we don't model that readiness state.
     true
+}
+- (bool)isAccelerometerActive {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).accelerometer_active
+}
+- (f64)accelerometerUpdateInterval {
+    env.objc.borrow::<CMMotionManagerHostObject>(this).accelerometer_update_interval
+}
+- (())setAccelerometerUpdateInterval:(f64)interval {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).accelerometer_update_interval = interval;
+}
+- (())startAccelerometerUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).accelerometer_active = true;
+}
+- (())stopAccelerometerUpdates {
+    env.objc.borrow_mut::<CMMotionManagerHostObject>(this).accelerometer_active = false;
+}
+- (id)accelerometerData {
+    let (active, start_time) = {
+        let host = env.objc.borrow::<CMMotionManagerHostObject>(this);
+        (host.accelerometer_active, host.start_time)
+    };
+    if !active {
+        return nil;
+    }
+    let (x, y, z) = if env.window.is_some() {
+        let (x, y, z) = env.window().get_acceleration(&env.options);
+        (f64::from(x), f64::from(y), f64::from(z))
+    } else {
+        (0.0, 0.0, -1.0)
+    };
+    let acceleration = CMAcceleration { x, y, z };
+    let timestamp = start_time.map_or(0.0, |t| t.elapsed().as_secs_f64());
+    {
+        let host = env.objc.borrow_mut::<CMMotionManagerHostObject>(this);
+        host.last_acceleration = acceleration;
+        host.last_accel_timestamp = timestamp;
+    }
+    let data: id = msg_class![env; CMAccelerometerData new];
+    {
+        let data_host = env.objc.borrow_mut::<CMAccelerometerDataHostObject>(data);
+        data_host.acceleration = acceleration;
+        data_host.timestamp = timestamp;
+    }
+    autorelease(env, data)
 }
 
 @end

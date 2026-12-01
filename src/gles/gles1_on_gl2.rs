@@ -329,6 +329,8 @@ const GET_PARAMS: ParamTable = ParamTable(&[
     (gl21::MAX_VERTEX_UNITS_ARB, ParamType::Int, 1),
     // OpenGL ES 2.0 / GL 2.0
     (gl21::CURRENT_PROGRAM, ParamType::Int, 1),
+    (gl21::TEXTURE_BINDING_CUBE_MAP, ParamType::Int, 1),
+    (gl21::MAX_CUBE_MAP_TEXTURE_SIZE, ParamType::Int, 1),
     (gl21::MAX_VERTEX_ATTRIBS, ParamType::Int, 1),
     (gl21::MAX_VERTEX_UNIFORM_COMPONENTS, ParamType::Int, 1),
     (gl21::MAX_FRAGMENT_UNIFORM_COMPONENTS, ParamType::Int, 1),
@@ -342,6 +344,17 @@ const GET_PARAMS: ParamTable = ParamTable(&[
 const UNSUPPORTED_GET_PARAMS: ParamTable = ParamTable(&[
     (gl21::COMPRESSED_TEXTURE_FORMATS, ParamType::Int, 0), // Dynamically sized
 ]);
+
+fn is_valid_texture_binding_target(programmable: bool, target: GLenum) -> bool {
+    target == gl21::TEXTURE_2D || (programmable && target == gl21::TEXTURE_CUBE_MAP)
+}
+
+fn is_valid_texture_image_target(programmable: bool, target: GLenum) -> bool {
+    target == gl21::TEXTURE_2D
+        || (programmable
+            && (gl21::TEXTURE_CUBE_MAP_POSITIVE_X..=gl21::TEXTURE_CUBE_MAP_NEGATIVE_Z)
+                .contains(&target))
+}
 
 const POINT_PARAMS: ParamTable = ParamTable(&[
     (gl21::POINT_SIZE_MIN, ParamType::Float, 1),
@@ -1671,17 +1684,26 @@ impl GLES for GLES1OnGL2<'_> {
         }
     }
     unsafe fn GetTexParameteriv(&mut self, target: GLenum, pname: GLenum, params: *mut GLint) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.assert_known_param(pname);
         gl21::GetTexParameteriv(target, pname, params);
     }
     unsafe fn GetTexParameterfv(&mut self, target: GLenum, pname: GLenum, params: *mut GLfloat) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.assert_known_param(pname);
         gl21::GetTexParameterfv(target, pname, params);
     }
     unsafe fn GetTexParameterxv(&mut self, target: GLenum, pname: GLenum, params: *mut GLfixed) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         let (type_, count) = TEX_PARAMS.get_type_info(pname);
         match type_ {
             ParamType::Float | ParamType::FloatSpecial => {
@@ -2533,11 +2555,17 @@ impl GLES for GLES1OnGL2<'_> {
         gl21::IsTexture(texture)
     }
     unsafe fn BindTexture(&mut self, target: GLenum, texture: GLuint) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         gl21::BindTexture(target, texture)
     }
     unsafe fn TexParameteri(&mut self, target: GLenum, pname: GLenum, param: GLint) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         if UNSUPPORTED_TEX_PARAMS.contains(pname) {
             log_dbg!(
                 "Tolerating TexParameteri({:#x}, {:#x}) of parameter",
@@ -2550,12 +2578,18 @@ impl GLES for GLES1OnGL2<'_> {
         gl21::TexParameteri(target, pname, param);
     }
     unsafe fn TexParameterf(&mut self, target: GLenum, pname: GLenum, param: GLfloat) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.assert_known_param(pname);
         gl21::TexParameterf(target, pname, param);
     }
     unsafe fn TexParameterx(&mut self, target: GLenum, pname: GLenum, param: GLfixed) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.setx(
             |param| gl21::TexParameterf(target, pname, param),
             |param| gl21::TexParameteri(target, pname, param),
@@ -2564,17 +2598,26 @@ impl GLES for GLES1OnGL2<'_> {
         )
     }
     unsafe fn TexParameteriv(&mut self, target: GLenum, pname: GLenum, params: *const GLint) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.assert_known_param(pname);
         gl21::TexParameteriv(target, pname, params);
     }
     unsafe fn TexParameterfv(&mut self, target: GLenum, pname: GLenum, params: *const GLfloat) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.assert_known_param(pname);
         gl21::TexParameterfv(target, pname, params);
     }
     unsafe fn TexParameterxv(&mut self, target: GLenum, pname: GLenum, params: *const GLfixed) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_binding_target(
+            self.state.programmable,
+            target
+        ));
         TEX_PARAMS.setxv(
             |params| gl21::TexParameterfv(target, pname, params),
             |params| gl21::TexParameteriv(target, pname, params),
@@ -2594,7 +2637,10 @@ impl GLES for GLES1OnGL2<'_> {
         type_: GLenum,
         pixels: *const GLvoid,
     ) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_image_target(
+            self.state.programmable,
+            target
+        ));
         assert!(level >= 0);
         // OES_depth_texture, used by ES 2.0 apps for shadow maps.
         let depth_texture = self.state.programmable
@@ -2661,7 +2707,10 @@ impl GLES for GLES1OnGL2<'_> {
         type_: GLenum,
         pixels: *const GLvoid,
     ) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_image_target(
+            self.state.programmable,
+            target
+        ));
         assert!(level >= 0);
         assert!(
             format == gl21::ALPHA
@@ -2790,7 +2839,10 @@ impl GLES for GLES1OnGL2<'_> {
         image_size: GLsizei,
         data: *const GLvoid,
     ) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_image_target(
+            self.state.programmable,
+            target
+        ));
         assert!(level >= 0);
         // PVRTC sub-image updates are very rare (Apple's OpenGL ES 1.1
         // surface rejects them too), but if we ever see one we
@@ -2849,7 +2901,10 @@ impl GLES for GLES1OnGL2<'_> {
         height: GLsizei,
         border: GLint,
     ) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_image_target(
+            self.state.programmable,
+            target
+        ));
         assert!(level >= 0);
         assert!(
             internalformat as GLenum == gl21::ALPHA
@@ -2872,7 +2927,10 @@ impl GLES for GLES1OnGL2<'_> {
         width: GLsizei,
         height: GLsizei,
     ) {
-        assert!(target == gl21::TEXTURE_2D);
+        assert!(is_valid_texture_image_target(
+            self.state.programmable,
+            target
+        ));
         assert!(level >= 0);
         gl21::CopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height)
     }

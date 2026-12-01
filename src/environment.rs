@@ -1804,7 +1804,14 @@ impl Environment {
                         }
                     }
                     dyld::Dyld::SVC_THREAD_EXIT => {
-                        unimplemented!("TODO: implement exit routines for threads!")
+                        assert!(svc_pc == self.dyld.thread_exit_routine().addr_without_thumb_bit());
+                        if self.current_thread == 0 {
+                            unimplemented!("TODO: implement exit routine for main thread!");
+                        }
+                        // Return from the thread's start routine (e.g. via
+                        // pthread_exit) so `new_thread` marks it Dead and
+                        // wakes any joiners with R0 as the return value.
+                        ThreadNextAction::ReturnToHost
                     }
                 }
             }

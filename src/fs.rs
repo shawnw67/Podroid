@@ -41,7 +41,7 @@ use std::time::UNIX_EPOCH;
 
 /// The actual location of a file outside the virtual filesystem, e.g. a host
 /// file path.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum FileLocation {
     /// Path for a normal file. Can be read or written.
     Path(PathBuf),
@@ -69,7 +69,7 @@ pub enum FsNodeType {
     Directory,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum FsNode {
     File {
         location: FileLocation,
@@ -801,7 +801,9 @@ impl Fs {
         }
 
         let mut app_dir_children = HashMap::new();
-        app_dir_children.insert(bundle_dir_name, app_bundle.into_fs_node());
+        let bundle_node = app_bundle.into_fs_node();
+        let legacy_gods_bundle = (bundle_id == "com.wiyun.thegods").then(|| bundle_node.clone());
+        app_dir_children.insert(bundle_dir_name, bundle_node);
         for (dir, host_path) in directories.iter().zip(host_path_directories.iter()) {
             if let Some(host_path) = host_path {
                 app_dir_children.insert(
@@ -811,23 +813,21 @@ impl Fs {
             }
         }
 
+        let mut mobile = FsNode::dir().with_child(
+            "Applications",
+            FsNode::dir().with_child(
+                FAKE_UUID,
+                FsNode::Directory {
+                    children: app_dir_children,
+                    writeable: None,
+                },
+            ),
+        );
+        if let Some(bundle) = legacy_gods_bundle {
+            mobile = mobile.with_child("UDKGame.app", bundle);
+        }
         let root = FsNode::dir()
-            .with_child(
-                "var",
-                FsNode::dir().with_child(
-                    "mobile",
-                    FsNode::dir().with_child(
-                        "Applications",
-                        FsNode::dir().with_child(
-                            FAKE_UUID,
-                            FsNode::Directory {
-                                children: app_dir_children,
-                                writeable: None,
-                            },
-                        ),
-                    ),
-                ),
-            )
+            .with_child("var", FsNode::dir().with_child("mobile", mobile))
             .with_child("usr", FsNode::dir().with_child("lib", usr_lib));
 
         log_dbg!("Initial filesystem layout: {:#?}", root);

@@ -55,6 +55,14 @@ const TEXTURE_BINDING_CUBE_MAP: GLenum = 0x8514;
 const TEXTURE_CUBE_MAP_POSITIVE_X: GLenum = 0x8515;
 const TEXTURE_CUBE_MAP_NEGATIVE_Z: GLenum = 0x851A;
 
+fn texture_parameter_target(target: GLenum) -> GLenum {
+    if (TEXTURE_CUBE_MAP_POSITIVE_X..=TEXTURE_CUBE_MAP_NEGATIVE_Z).contains(&target) {
+        TEXTURE_CUBE_MAP
+    } else {
+        target
+    }
+}
+
 fn texture_binding_pname(target: GLenum) -> Option<GLenum> {
     if target == gles11::TEXTURE_2D {
         Some(gles11::TEXTURE_BINDING_2D)
@@ -3570,12 +3578,44 @@ fn glTexImage2D(
     let fix_filter = env.options.fix_texture_min_filter && level == 0;
     with_ctx_mem_and_shadow(env, |gles, mem, shadow| unsafe {
         let bound_texture = current_bound_texture(gles, target);
+        // Some ES drivers reject BGRA cube-map images even though they support
+        // BGRA 2D textures. Convert those faces to portable RGBA bytes.
+        let convert_cube_bgra = (TEXTURE_CUBE_MAP_POSITIVE_X..=TEXTURE_CUBE_MAP_NEGATIVE_Z)
+            .contains(&target)
+            && format == gles11::BGRA_EXT
+            && type_ == gles11::UNSIGNED_BYTE;
         let pixels = if pixels.is_null() {
             std::ptr::null()
         } else {
             let pixel_count: GuestUSize = width.checked_mul(height).unwrap().try_into().unwrap();
             let size = image_size_estimate(pixel_count, format, type_);
             mem.ptr_at(pixels.cast::<u8>(), size).cast::<GLvoid>()
+        };
+        let converted = if convert_cube_bgra && !pixels.is_null() {
+            let len = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|n| n.checked_mul(4))
+                .unwrap();
+            let mut bytes = std::slice::from_raw_parts(pixels.cast::<u8>(), len).to_vec();
+            for pixel in bytes.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            Some(bytes)
+        } else {
+            None
+        };
+        let pixels = converted
+            .as_ref()
+            .map_or(pixels, |bytes| bytes.as_ptr().cast());
+        let internalformat = if convert_cube_bgra {
+            gles11::RGBA as GLint
+        } else {
+            internalformat
+        };
+        let format = if convert_cube_bgra {
+            gles11::RGBA
+        } else {
+            format
         };
         gles.TexImage2D(
             target,
@@ -3632,7 +3672,11 @@ fn glTexImage2D(
                     "First fix_texture_min_filter override: forcing GL_TEXTURE_MIN_FILTER=GL_LINEAR after glTexImage2D(level=0) [this log will only be shown once]"
                 );
             }
-            gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, gles11::LINEAR as GLint);
+            gles.TexParameteri(
+                texture_parameter_target(target),
+                gles11::TEXTURE_MIN_FILTER,
+                gles11::LINEAR as GLint,
+            );
         }
     })
 }
@@ -3780,7 +3824,11 @@ fn glCompressedTexImage2D(
                 }
             }
             if fix_filter {
-                gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, gles11::LINEAR as GLint);
+                gles.TexParameteri(
+                    texture_parameter_target(target),
+                    gles11::TEXTURE_MIN_FILTER,
+                    gles11::LINEAR as GLint,
+                );
             }
             return;
         }
@@ -3818,7 +3866,11 @@ fn glCompressedTexImage2D(
                     }
                 }
                 if fix_filter {
-                    gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, gles11::LINEAR as GLint);
+                    gles.TexParameteri(
+                        texture_parameter_target(target),
+                        gles11::TEXTURE_MIN_FILTER,
+                        gles11::LINEAR as GLint,
+                    );
                 }
                 return;
             }
@@ -3885,7 +3937,11 @@ fn glCompressedTexImage2D(
         }
 
         if fix_filter {
-            gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, gles11::LINEAR as GLint);
+            gles.TexParameteri(
+                texture_parameter_target(target),
+                gles11::TEXTURE_MIN_FILTER,
+                gles11::LINEAR as GLint,
+            );
         }
     })
 }

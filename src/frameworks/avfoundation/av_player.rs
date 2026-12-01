@@ -16,12 +16,15 @@ use crate::audio::openal::{
 };
 use crate::frameworks::core_graphics::{cg_image, CGRect, CGSize};
 use crate::frameworks::core_media::{kCMTimeFlags_Valid, CMTime};
-use crate::frameworks::foundation::{ns_array, ns_string, ns_url, NSInteger};
+use crate::frameworks::foundation::{
+    ns_array, ns_object, ns_string, ns_url, NSInteger, NSUInteger,
+};
 use crate::frameworks::media_player::movie_decoder::{Audio, MovieDecoder};
 use crate::frameworks::media_player::movie_video::{
     media_tracks, MovieMediaTrackInfo, MovieMediaType, MovieVideo, MovieVideoInfo,
 };
 use crate::image::Image;
+use crate::mem::MutVoidPtr;
 use crate::objc::{
     autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain, ClassExports,
     HostObject, NSZonePtr,
@@ -42,12 +45,27 @@ const ZERO_TIME: CMTime = CMTime {
     epoch: 0,
 };
 
+/// `NSKeyValueObservingOptionNew`
+const NS_KEY_VALUE_OBSERVING_OPTION_NEW: NSUInteger = 0x1;
+/// `NSKeyValueObservingOptionInitial`
+const NS_KEY_VALUE_OBSERVING_OPTION_INITIAL: NSUInteger = 0x4;
+
 #[derive(Default)]
 pub struct State {
     /// `AVPlayer*` of each `AVPlayerLayer*`, retained.
     layer_players: HashMap<id, id>,
     /// Playback state of each `AVPlayer*` that has started playing.
     playbacks: HashMap<id, Playback>,
+    /// Deferred `"status"` KVO observers waiting for the next run loop turn.
+    pending_status_observers: Vec<PendingStatusObserver>,
+}
+
+struct PendingStatusObserver {
+    object: id,
+    observer: id,
+    /// Retained `NSString*`.
+    key_path: id,
+    context: MutVoidPtr,
 }
 
 struct Playback {
@@ -266,6 +284,26 @@ fn letterbox(pixels: Vec<u8>, width: u32, height: u32, bounds: CGRect) -> (Vec<u
 /// For use by `NSRunLoop`: show the frames that are due, and tell the app
 /// about items that finished playing.
 pub fn handle_players(env: &mut Environment) {
+    let pending = std::mem::take(
+        &mut env
+            .framework_state
+            .avfoundation
+            .av_player
+            .pending_status_observers,
+    );
+    for entry in pending {
+        let status: NSInteger = msg![env; (entry.object) status];
+        notify_status_observer(
+            env,
+            entry.object,
+            entry.observer,
+            entry.key_path,
+            entry.context,
+            status,
+        );
+        release(env, entry.key_path);
+    }
+
     let players: Vec<id> = env
         .framework_state
         .avfoundation
@@ -381,6 +419,90 @@ struct AVPlayerHostObject {
 }
 impl HostObject for AVPlayerHostObject {}
 
+/// Queue or immediately deliver a KVO `"status"` notification.
+///
+/// On iPhone OS `AVPlayerItem` / `AVPlayer` starts in `Unknown` (0) and
+/// transitions asynchronously to `ReadyToPlay` (1) / `Failed` (2) on a
+/// subsequent run loop turn, after the caller finishes setting up its player
+/// and views. Deliver `Unknown` synchronously if `Initial` was requested, and
+/// defer the `ReadyToPlay` / `Failed` transition to `handle_players`.
+fn register_status_observer(
+    env: &mut Environment,
+    object: id,
+    observer: id,
+    key_path: id,
+    options: NSUInteger,
+    context: MutVoidPtr,
+) {
+    if observer == nil || key_path == nil {
+        return;
+    }
+    if (options & NS_KEY_VALUE_OBSERVING_OPTION_INITIAL) != 0 {
+        notify_status_observer(env, object, observer, key_path, context, 0);
+    }
+    if (options & NS_KEY_VALUE_OBSERVING_OPTION_NEW) != 0 || options == 0 {
+        retain(env, key_path);
+        env.framework_state
+            .avfoundation
+            .av_player
+            .pending_status_observers
+            .push(PendingStatusObserver {
+                object,
+                observer,
+                key_path,
+                context,
+            });
+    }
+}
+
+fn remove_pending_status_observers(
+    env: &mut Environment,
+    object: id,
+    observer: Option<id>,
+    context: Option<MutVoidPtr>,
+) {
+    let mut removed = Vec::new();
+    env.framework_state
+        .avfoundation
+        .av_player
+        .pending_status_observers
+        .retain(|entry| {
+            let matches = entry.object == object
+                && observer.is_none_or(|obs| entry.observer == obs)
+                && context.is_none_or(|ctx| entry.context == ctx);
+            if matches {
+                removed.push(entry.key_path);
+                false
+            } else {
+                true
+            }
+        });
+    for key_path in removed {
+        release(env, key_path);
+    }
+}
+
+fn notify_status_observer(
+    env: &mut Environment,
+    object: id,
+    observer: id,
+    key_path: id,
+    context: MutVoidPtr,
+    status: NSInteger,
+) {
+    if observer == nil || key_path == nil {
+        return;
+    }
+    let change: id = msg_class![env; NSMutableDictionary dictionaryWithCapacity:2u32];
+    let kind_key = ns_string::get_static_str(env, ns_object::NSKeyValueChangeKindKey);
+    let kind_val: id = msg_class![env; NSNumber numberWithInteger:1i32];
+    () = msg![env; change setObject:kind_val forKey:kind_key];
+    let new_key = ns_string::get_static_str(env, ns_object::NSKeyValueChangeNewKey);
+    let new_val: id = msg_class![env; NSNumber numberWithInteger:status];
+    () = msg![env; change setObject:new_val forKey:new_key];
+    () = msg![env; observer observeValueForKeyPath:key_path ofObject:object change:change context:context];
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -430,6 +552,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())dealloc {
+    remove_pending_status_observers(env, this, None, None);
     let &AVPlayerItemHostObject { url, audio_mix, .. } = env.objc.borrow(this);
     release(env, url);
     release(env, audio_mix);
@@ -466,6 +589,31 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (NSInteger)status {
     // AVPlayerItemStatusReadyToPlay or AVPlayerItemStatusFailed
     if env.objc.borrow::<AVPlayerItemHostObject>(this).duration.is_zero() { 2 } else { 1 }
+}
+
+- (())addObserver:(id)observer
+       forKeyPath:(id)key_path // NSString*
+          options:(NSUInteger)options
+          context:(MutVoidPtr)context {
+    if key_path != nil && ns_string::to_rust_string(env, key_path) == "status" {
+        register_status_observer(env, this, observer, key_path, options, context);
+    } else {
+        log_dbg!(
+            "TODO: [(AVPlayerItem*){:?} addObserver:{:?} forKeyPath:{:?} ...] (ignored)",
+            this,
+            observer,
+            key_path
+        );
+    }
+}
+- (())removeObserver:(id)observer
+          forKeyPath:(id)_key_path {
+    remove_pending_status_observers(env, this, Some(observer), None);
+}
+- (())removeObserver:(id)observer
+          forKeyPath:(id)_key_path
+             context:(MutVoidPtr)context {
+    remove_pending_status_observers(env, this, Some(observer), Some(context));
 }
 
 @end
@@ -506,6 +654,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())dealloc {
+    remove_pending_status_observers(env, this, None, None);
     stop_playback(env, this);
     let item = env.objc.borrow::<AVPlayerHostObject>(this).current_item;
     release(env, item);
@@ -514,6 +663,40 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)currentItem {
     env.objc.borrow::<AVPlayerHostObject>(this).current_item
+}
+- (NSInteger)status {
+    let item = env.objc.borrow::<AVPlayerHostObject>(this).current_item;
+    if item != nil {
+        msg![env; item status]
+    } else {
+        // AVPlayerStatusReadyToPlay
+        1
+    }
+}
+- (())addObserver:(id)observer
+       forKeyPath:(id)key_path // NSString*
+          options:(NSUInteger)options
+          context:(MutVoidPtr)context {
+    let key = (key_path != nil).then(|| ns_string::to_rust_string(env, key_path));
+    if matches!(key.as_deref(), Some("status" | "currentItem.status")) {
+        register_status_observer(env, this, observer, key_path, options, context);
+    } else {
+        log_dbg!(
+            "TODO: [(AVPlayer*){:?} addObserver:{:?} forKeyPath:{:?} ...] (ignored)",
+            this,
+            observer,
+            key_path
+        );
+    }
+}
+- (())removeObserver:(id)observer
+          forKeyPath:(id)_key_path {
+    remove_pending_status_observers(env, this, Some(observer), None);
+}
+- (())removeObserver:(id)observer
+          forKeyPath:(id)_key_path
+             context:(MutVoidPtr)context {
+    remove_pending_status_observers(env, this, Some(observer), Some(context));
 }
 - (())replaceCurrentItemWithPlayerItem:(id)item {
     stop_playback(env, this);

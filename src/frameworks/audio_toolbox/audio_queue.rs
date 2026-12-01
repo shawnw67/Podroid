@@ -259,11 +259,15 @@ pub fn AudioQueueSetParameter(
             .audio_toolbox
             .make_al_context_current(&mut env.openal_manager);
 
-        // If not clamped, OpenAL generates an error.
+        // If not clamped (or NaN), OpenAL generates an error.
         // While Apple's docs states that this range is expected,
         // setting outside of range values do not generate errors
         // (tested on both macOS and iOS).
-        let in_value = in_value.clamp(0.0, 1.0);
+        let in_value = if in_value.is_finite() {
+            in_value.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
 
         unsafe {
             context.Sourcef(al_source, al::AL_MAX_GAIN, in_value);
@@ -853,17 +857,36 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<(), 
     }
 
     if host_object.al_source.is_none() {
-        // If not clamped, OpenAL generates an error.
+        // If not clamped (or NaN), OpenAL generates an error.
         // While Apple's docs states that this range is expected,
         // setting outside of range values do not generate errors
         // (tested on both macOS and iOS).
-        let volume = host_object.volume.clamp(0.0, 1.0);
-        let mut al_source = 0;
-        unsafe {
-            context.GenSources(1, &mut al_source);
-            context.Sourcef(al_source, al::AL_MAX_GAIN, volume);
-            assert!(context.GetError() == 0);
+        let volume = if host_object.volume.is_finite() {
+            host_object.volume.clamp(0.0, 1.0)
+        } else {
+            1.0
         };
+        let mut al_source = 0;
+        let err = unsafe {
+            while context.GetError() != 0 {}
+            context.GenSources(1, &mut al_source);
+            let err = context.GetError();
+            if err == 0 && al_source != 0 {
+                context.Sourcef(al_source, al::AL_MAX_GAIN, volume);
+                context.GetError()
+            } else {
+                err
+            }
+        };
+        if err != 0 || al_source == 0 {
+            log!(
+                "Warning: prime_audio_queue({:?}) failed to allocate OpenAL source (err={:#x}, volume={})",
+                in_aq,
+                err,
+                volume
+            );
+            return Err(());
+        }
         host_object.al_source = Some(al_source);
     }
     let al_source = host_object.al_source.unwrap();
@@ -1111,9 +1134,10 @@ pub fn AudioQueueStart(
     host_object.is_running = AudioQueueIsRunning::Running;
 
     if is_supported_audio_format(&host_object.format) {
-        let al_source = host_object.al_source.unwrap();
-        unsafe { context.SourcePlay(al_source) };
-        assert!(unsafe { context.GetError() } == 0);
+        if let Some(al_source) = host_object.al_source {
+            unsafe { context.SourcePlay(al_source) };
+            assert!(unsafe { context.GetError() } == 0);
+        }
     } else {
         log!(
             "AudioQueueStart: Unsupported format {:?}",
@@ -1295,11 +1319,15 @@ pub fn AudioQueueDispose(
         });
 
         unsafe {
-            context.DeleteBuffers(
-                host_object.al_unused_buffers.len().try_into().unwrap(),
-                host_object.al_unused_buffers.as_ptr(),
-            );
+            context.DeleteSources(1, &al_source);
             assert!(context.GetError() == 0);
+            if !host_object.al_unused_buffers.is_empty() {
+                context.DeleteBuffers(
+                    host_object.al_unused_buffers.len().try_into().unwrap(),
+                    host_object.al_unused_buffers.as_ptr(),
+                );
+                assert!(context.GetError() == 0);
+            }
         }
     }
 

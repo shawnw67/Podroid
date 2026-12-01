@@ -20,6 +20,40 @@ use crate::window::{GLContext, GLVersion, Window};
 use std::ffi::CStr;
 use std::marker::PhantomData;
 
+type GlBlitFramebufferFn = unsafe extern "system" fn(
+    GLint,
+    GLint,
+    GLint,
+    GLint,
+    GLint,
+    GLint,
+    GLint,
+    GLint,
+    GLbitfield,
+    GLenum,
+);
+
+/// How `GL_APPLE_framebuffer_multisample` is backed on this host driver.
+///
+/// On Android, `eglGetProcAddress` returns non-null dispatch trampolines even
+/// for entry points the driver does not implement, so checking `::is_loaded()`
+/// without verifying `GL_EXTENSIONS` silently turns
+/// `glRenderbufferStorageMultisampleAPPLE` and
+/// `glResolveMultisampleFramebufferAPPLE` into no-ops (leaving the MSAA FBO
+/// incomplete and the resolve drawable blank). Most Android GPUs expose
+/// OpenGL ES 3.0+ on an ES 2.0 context, so we allocate single-sample storage
+/// (preventing `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE` when an app mixes
+/// multisampled renderbuffers with single-sample attachments on strict ES 3.0
+/// drivers) and resolve with core ES 3.0 `glBlitFramebuffer`.
+#[derive(Copy, Clone)]
+enum MultisampleSupport {
+    Apple,
+    Es3 {
+        blit_framebuffer: GlBlitFramebufferFn,
+    },
+    None,
+}
+
 pub struct GLES2NativeContext {
     gl_ctx: GLContext,
     is_loaded: bool,
@@ -42,6 +76,8 @@ pub struct GLES2NativeContext {
     shadow_samplers_ext_supported: bool,
     /// Whether the host driver advertises `GL_OES_texture_3D`.
     texture_3d_ext_supported: bool,
+    /// How `GL_APPLE_framebuffer_multisample` should be executed.
+    multisample_support: MultisampleSupport,
 }
 
 impl GLESContext for GLES2NativeContext {
@@ -58,6 +94,7 @@ impl GLESContext for GLES2NativeContext {
             texture_lod_ext_supported: false,
             shadow_samplers_ext_supported: false,
             texture_3d_ext_supported: false,
+            multisample_support: MultisampleSupport::None,
         })
     }
 
@@ -72,6 +109,7 @@ impl GLESContext for GLES2NativeContext {
                 texture_lod_ext_supported: self.texture_lod_ext_supported,
                 shadow_samplers_ext_supported: self.shadow_samplers_ext_supported,
                 texture_3d_ext_supported: self.texture_3d_ext_supported,
+                multisample_support: self.multisample_support,
                 map_buffer_stagings: Vec::new(),
             });
         }
@@ -89,6 +127,8 @@ impl GLESContext for GLES2NativeContext {
             self.texture_lod_ext_supported = unsafe { detect_texture_lod_ext_support() };
             self.shadow_samplers_ext_supported = unsafe { detect_shadow_samplers_ext_support() };
             self.texture_3d_ext_supported = unsafe { detect_texture_3d_ext_support() };
+            self.multisample_support =
+                unsafe { detect_multisample_support(&mut |s| window.gl_get_proc_address(s)) };
             self.pvrtc_native_checked = true;
         }
         Box::new(GLES2Native {
@@ -97,6 +137,7 @@ impl GLESContext for GLES2NativeContext {
             texture_lod_ext_supported: self.texture_lod_ext_supported,
             shadow_samplers_ext_supported: self.shadow_samplers_ext_supported,
             texture_3d_ext_supported: self.texture_3d_ext_supported,
+            multisample_support: self.multisample_support,
             map_buffer_stagings: Vec::new(),
         })
     }
@@ -113,6 +154,7 @@ impl GLESContext for GLES2NativeContext {
                 texture_lod_ext_supported: self.texture_lod_ext_supported,
                 shadow_samplers_ext_supported: self.shadow_samplers_ext_supported,
                 texture_3d_ext_supported: self.texture_3d_ext_supported,
+                multisample_support: self.multisample_support,
                 map_buffer_stagings: Vec::new(),
             });
         }
@@ -125,6 +167,7 @@ impl GLESContext for GLES2NativeContext {
             self.texture_lod_ext_supported = detect_texture_lod_ext_support();
             self.shadow_samplers_ext_supported = detect_shadow_samplers_ext_support();
             self.texture_3d_ext_supported = detect_texture_3d_ext_support();
+            self.multisample_support = detect_multisample_support(loader_fn);
             self.pvrtc_native_checked = true;
         }
         Box::new(GLES2Native {
@@ -133,6 +176,7 @@ impl GLESContext for GLES2NativeContext {
             texture_lod_ext_supported: self.texture_lod_ext_supported,
             shadow_samplers_ext_supported: self.shadow_samplers_ext_supported,
             texture_3d_ext_supported: self.texture_3d_ext_supported,
+            multisample_support: self.multisample_support,
             map_buffer_stagings: Vec::new(),
         })
     }
@@ -213,6 +257,47 @@ unsafe fn detect_texture_3d_ext_support() -> bool {
     extensions
         .split_whitespace()
         .any(|extension| extension == "GL_OES_texture_3D")
+}
+
+unsafe fn detect_multisample_support(
+    loader_fn: &mut dyn FnMut(&'static str) -> *const std::ffi::c_void,
+) -> MultisampleSupport {
+    let legacy = gles2::GetString(gles11::EXTENSIONS);
+    let has_apple_ext = !legacy.is_null()
+        && CStr::from_ptr(legacy as *const _)
+            .to_str()
+            .is_ok_and(|exts| {
+                exts.split_whitespace()
+                    .any(|ext| ext == "GL_APPLE_framebuffer_multisample")
+            });
+    if has_apple_ext
+        && gles2::RenderbufferStorageMultisampleAPPLE::is_loaded()
+        && gles2::ResolveMultisampleFramebufferAPPLE::is_loaded()
+    {
+        return MultisampleSupport::Apple;
+    }
+
+    let version_ptr = gles2::GetString(gles2::VERSION);
+    let is_es3_plus = !version_ptr.is_null()
+        && CStr::from_ptr(version_ptr as *const _)
+            .to_str()
+            .ok()
+            .and_then(|s| s.strip_prefix("OpenGL ES "))
+            .and_then(|s| s.split(['.', ' ']).next())
+            .and_then(|major| major.parse::<u32>().ok())
+            .is_some_and(|major| major >= 3);
+    if is_es3_plus {
+        let blit_ptr = loader_fn("glBlitFramebuffer");
+        if !blit_ptr.is_null() {
+            return MultisampleSupport::Es3 {
+                blit_framebuffer: std::mem::transmute::<*const std::ffi::c_void, GlBlitFramebufferFn>(
+                    blit_ptr,
+                ),
+            };
+        }
+    }
+
+    MultisampleSupport::None
 }
 
 /// Returns `true` if the shader source contains a top-level default float
@@ -516,6 +601,7 @@ pub struct GLES2Native<'gl_ctx> {
     texture_lod_ext_supported: bool,
     shadow_samplers_ext_supported: bool,
     texture_3d_ext_supported: bool,
+    multisample_support: MultisampleSupport,
     /// CPU staging buffers for the `glMapBufferOES` fallback (see below).
     ///
     /// Games can legitimately have more than one buffer mapped at a time
@@ -1113,34 +1199,101 @@ impl GLES for GLES2Native<'_> {
         width: GLsizei,
         height: GLsizei,
     ) {
-        if gles2::RenderbufferStorageMultisampleAPPLE::is_loaded() {
-            gles2::RenderbufferStorageMultisampleAPPLE(
-                target,
-                samples,
-                internalformat,
-                width,
-                height,
-            )
-        } else {
-            log_once!(
-                "RenderbufferStorageMultisampleAPPLE: host ES 2.0 driver lacks \
-                 GL_APPLE_framebuffer_multisample; using single-sample storage"
-            );
-            gles2::RenderbufferStorage(target, internalformat, width, height)
+        match self.multisample_support {
+            MultisampleSupport::Apple => {
+                gles2::RenderbufferStorageMultisampleAPPLE(
+                    target,
+                    samples,
+                    internalformat,
+                    width,
+                    height,
+                );
+            }
+            MultisampleSupport::Es3 { .. } => {
+                log_once!(
+                    "GLES2Native: backing GL_APPLE_framebuffer_multisample with single-sample storage + OpenGL ES 3.0 glBlitFramebuffer"
+                );
+                let internalformat = match internalformat {
+                    gles2::RGBA => gles11::RGBA8_OES,
+                    gles2::RGB => gles11::RGB8_OES,
+                    other => other,
+                };
+                gles2::RenderbufferStorage(target, internalformat, width, height);
+            }
+            MultisampleSupport::None => {
+                log_once!(
+                    "RenderbufferStorageMultisampleAPPLE: host ES 2.0 driver lacks \
+                     GL_APPLE_framebuffer_multisample; using single-sample storage"
+                );
+                gles2::RenderbufferStorage(target, internalformat, width, height);
+            }
         }
     }
     unsafe fn ResolveMultisampleFramebufferAPPLE(&mut self) {
-        if gles2::ResolveMultisampleFramebufferAPPLE::is_loaded() {
-            // The app has already bound the sample framebuffer to
-            // GL_READ_FRAMEBUFFER_APPLE and the resolve framebuffer to
-            // GL_DRAW_FRAMEBUFFER_APPLE; the driver does the resolve.
-            gles2::ResolveMultisampleFramebufferAPPLE()
-        } else {
-            log_once!(
-                "ResolveMultisampleFramebufferAPPLE: host ES 2.0 driver lacks \
-                 GL_APPLE_framebuffer_multisample; relying on the single-sample \
-                 fallback from RenderbufferStorageMultisampleAPPLE"
-            );
+        match self.multisample_support {
+            MultisampleSupport::Apple => {
+                // The app has already bound the sample framebuffer to
+                // GL_READ_FRAMEBUFFER_APPLE and the resolve framebuffer to
+                // GL_DRAW_FRAMEBUFFER_APPLE; the driver does the resolve.
+                gles2::ResolveMultisampleFramebufferAPPLE();
+            }
+            MultisampleSupport::Es3 { blit_framebuffer } => {
+                const GL_READ_FRAMEBUFFER: GLenum = 0x8CA8;
+                let mut color_rb: GLint = 0;
+                gles2::GetFramebufferAttachmentParameteriv(
+                    GL_READ_FRAMEBUFFER,
+                    gles2::COLOR_ATTACHMENT0,
+                    gles2::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                    &mut color_rb,
+                );
+                let mut old_rb: GLint = 0;
+                gles2::GetIntegerv(gles2::RENDERBUFFER_BINDING, &mut old_rb);
+                gles2::BindRenderbuffer(gles2::RENDERBUFFER, color_rb as GLuint);
+                let mut width: GLint = 0;
+                let mut height: GLint = 0;
+                gles2::GetRenderbufferParameteriv(
+                    gles2::RENDERBUFFER,
+                    gles2::RENDERBUFFER_WIDTH,
+                    &mut width,
+                );
+                gles2::GetRenderbufferParameteriv(
+                    gles2::RENDERBUFFER,
+                    gles2::RENDERBUFFER_HEIGHT,
+                    &mut height,
+                );
+                gles2::BindRenderbuffer(gles2::RENDERBUFFER, old_rb as GLuint);
+
+                if width > 0 && height > 0 {
+                    // Apple's glResolveMultisampleFramebufferAPPLE ignores
+                    // the scissor box, whereas glBlitFramebuffer clips to it.
+                    let scissor_was_on = gles2::IsEnabled(gles2::SCISSOR_TEST) != 0;
+                    if scissor_was_on {
+                        gles2::Disable(gles2::SCISSOR_TEST);
+                    }
+                    blit_framebuffer(
+                        0,
+                        0,
+                        width,
+                        height,
+                        0,
+                        0,
+                        width,
+                        height,
+                        gles2::COLOR_BUFFER_BIT,
+                        gles2::NEAREST,
+                    );
+                    if scissor_was_on {
+                        gles2::Enable(gles2::SCISSOR_TEST);
+                    }
+                }
+            }
+            MultisampleSupport::None => {
+                log_once!(
+                    "ResolveMultisampleFramebufferAPPLE: host ES 2.0 driver lacks \
+                     GL_APPLE_framebuffer_multisample; relying on the single-sample \
+                     fallback from RenderbufferStorageMultisampleAPPLE"
+                );
+            }
         }
     }
     unsafe fn FramebufferRenderbuffer(

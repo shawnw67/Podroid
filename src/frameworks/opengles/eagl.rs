@@ -1309,6 +1309,30 @@ unsafe fn get_renderbuffer_size(gles: &mut dyn GLES) -> (GLsizei, GLsizei) {
     (width, height)
 }
 
+const GL_READ_FRAMEBUFFER: GLenum = 0x8CA8;
+const GL_READ_FRAMEBUFFER_BINDING: GLenum = 0x8CAA;
+
+/// Query `GL_READ_FRAMEBUFFER_BINDING` when the driver supports separate
+/// read/draw framebuffers (ES 3.0 or `GL_APPLE_framebuffer_multisample`).
+/// Apps that use MSAA (such as UE3's `EAGLView::SwapBuffers`) bind the
+/// resolve framebuffer only to `GL_DRAW_FRAMEBUFFER_APPLE`, leaving
+/// `GL_READ_FRAMEBUFFER_APPLE` bound to the multisampled FBO. Reading or
+/// copying with `glReadPixels` / `glCopyTexSubImage2D` while a multisampled
+/// FBO is bound as the read framebuffer fails with
+/// `GL_INVALID_FRAMEBUFFER_OPERATION` (0x506).
+unsafe fn get_read_framebuffer_binding(gles: &mut dyn GLES) -> Option<GLuint> {
+    if !gles.is_es2() {
+        return None;
+    }
+    let mut binding: GLint = -1;
+    gles.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &mut binding);
+    if gles.GetError() == 0 && binding >= 0 {
+        Some(binding as GLuint)
+    } else {
+        None
+    }
+}
+
 /// Copies the pixels in a renderbuffer bound to `GL_RENDERBUFFER_BINDING_OES`
 /// (which should be provided by the app) to a provided [Vec], trying to avoid
 /// noticeably modifying OpenGL ES state while doing so.
@@ -1331,15 +1355,43 @@ unsafe fn read_renderbuffer(
     // To avoid confusing the guest app, we need to be able to undo any
     // state changes we make.
     let old_framebuffer: GLuint = get_int(gles, gles11::FRAMEBUFFER_BINDING_OES) as _;
+    let old_read_framebuffer = get_read_framebuffer_binding(gles);
 
-    // Use a framebuffer to read from the renderbuffer
-    gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, src_framebuffer);
-    gles.FramebufferRenderbufferOES(
-        gles11::FRAMEBUFFER_OES,
-        gles11::COLOR_ATTACHMENT0_OES,
-        gles11::RENDERBUFFER_OES,
-        renderbuffer,
-    );
+    // Prefer reading directly from the guest's already-bound FBO on native
+    // ES 2.0+ when it already has this renderbuffer attached and is complete.
+    // On tile-based mobile GPUs (such as Adreno), switching away from the
+    // bound FBO before resolving can discard unresolved tile contents and
+    // read back black.
+    let use_bound_framebuffer = if gles.is_es2() && old_framebuffer != 0 {
+        let mut attached = 0;
+        gles.GetFramebufferAttachmentParameterivOES(
+            gles11::FRAMEBUFFER_OES,
+            gles11::COLOR_ATTACHMENT0_OES,
+            gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_OES,
+            &mut attached,
+        );
+        attached as GLuint == renderbuffer
+            && gles.CheckFramebufferStatusOES(gles11::FRAMEBUFFER_OES)
+                == gles11::FRAMEBUFFER_COMPLETE_OES
+    } else {
+        false
+    };
+
+    if use_bound_framebuffer {
+        if old_read_framebuffer.is_some_and(|read_fb| read_fb != old_framebuffer) {
+            gles.BindFramebuffer(GL_READ_FRAMEBUFFER, old_framebuffer);
+        }
+    } else {
+        gles.Finish();
+        // Use a framebuffer to read from the renderbuffer
+        gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, src_framebuffer);
+        gles.FramebufferRenderbufferOES(
+            gles11::FRAMEBUFFER_OES,
+            gles11::COLOR_ATTACHMENT0_OES,
+            gles11::RENDERBUFFER_OES,
+            renderbuffer,
+        );
+    }
 
     // Read the pixels
     let size = (width_u32 as usize)
@@ -1366,8 +1418,15 @@ unsafe fn read_renderbuffer(
         Instant::now().saturating_duration_since(before)
     );
     pixel_buffer.set_len(size);
-    // Restore the framebuffer binding
-    gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, old_framebuffer);
+    // Restore the framebuffer binding(s)
+    if !use_bound_framebuffer {
+        gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, old_framebuffer);
+    }
+    if let Some(old_read_fb) = old_read_framebuffer {
+        if old_read_fb != old_framebuffer {
+            gles.BindFramebuffer(GL_READ_FRAMEBUFFER, old_read_fb);
+        }
+    }
 
     (pixel_buffer, width_u32, height_u32)
 }
@@ -1520,7 +1579,20 @@ unsafe fn present_renderbuffer_inner(
     // To avoid confusing the guest app, we need to be able to undo any
     // state changes we make.
     let old_framebuffer: GLuint = get_int(gles, gles11::FRAMEBUFFER_BINDING_OES) as _;
+    let old_active_texture: GLenum = get_int(gles, gles11::ACTIVE_TEXTURE) as _;
+    let old_client_active_texture: GLenum = get_int(gles, gles11::CLIENT_ACTIVE_TEXTURE) as _;
+    gles.ActiveTexture(gles11::TEXTURE0);
+    gles.ClientActiveTexture(gles11::TEXTURE0);
     let old_texture_2d: GLuint = get_int(gles, gles11::TEXTURE_BINDING_2D) as _;
+    let old_program: Option<GLuint> = if gles.is_es2() {
+        let prog = get_int(gles, crate::gles::gles2_raw::CURRENT_PROGRAM) as GLuint;
+        if prog != 0 {
+            gles.UseProgram(0);
+        }
+        Some(prog)
+    } else {
+        None
+    };
 
     let texture = PRESENT_FRAME_TEXTURE;
     let (width, height) = if copy {
@@ -1818,6 +1890,13 @@ unsafe fn present_renderbuffer_inner(
 
     // Restore the other bindings
     gles.BindTexture(gles11::TEXTURE_2D, old_texture_2d);
+    gles.ActiveTexture(old_active_texture);
+    gles.ClientActiveTexture(old_client_active_texture);
+    if let Some(prog) = old_program {
+        if prog != 0 {
+            gles.UseProgram(prog);
+        }
+    }
     gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, old_framebuffer);
 
     // { let err = gles.GetError(); if err != 0 { panic!("{:#x}", err); } }
@@ -1860,6 +1939,7 @@ unsafe fn present_renderbuffer_es2(
     gles.ActiveTexture(old_active_texture as GLenum);
     let mut old_framebuffer: GLint = 0;
     gles.GetIntegerv(gles2::FRAMEBUFFER_BINDING, &mut old_framebuffer);
+    let old_read_framebuffer = get_read_framebuffer_binding(gles);
     let mut old_viewport = [0i32; 4];
     gles.GetIntegerv(gles2::VIEWPORT, old_viewport.as_mut_ptr());
     let mut old_clear_color = [0.0f32; 4];
@@ -1936,6 +2016,14 @@ unsafe fn present_renderbuffer_es2(
                 )
             });
         } else {
+            // Ensure `GL_READ_FRAMEBUFFER` also points at `old_framebuffer`.
+            // Apps that resolve MSAA via `glResolveMultisampleFramebufferAPPLE`
+            // bind the resolve FBO only to `GL_DRAW_FRAMEBUFFER_APPLE`, leaving
+            // `GL_READ_FRAMEBUFFER_APPLE` on the MSAA FBO — which makes
+            // `glCopyTexSubImage2D` fail with `0x506`.
+            if old_read_framebuffer.is_some_and(|read_fb| read_fb != old_framebuffer as GLuint) {
+                gles.BindFramebuffer(GL_READ_FRAMEBUFFER, old_framebuffer as GLuint);
+            }
             static LOGGED_APP_FBO: std::sync::Once = std::sync::Once::new();
             LOGGED_APP_FBO.call_once(|| {
                 log!(
@@ -2027,6 +2115,11 @@ unsafe fn present_renderbuffer_es2(
         gles.BindBuffer(gles2::ARRAY_BUFFER, old_array_buffer as GLuint);
         gles.BindBuffer(gles2::ELEMENT_ARRAY_BUFFER, old_elem_buffer as GLuint);
         gles.BindFramebuffer(gles2::FRAMEBUFFER, old_framebuffer as GLuint);
+        if let Some(old_read_fb) = old_read_framebuffer {
+            if old_read_fb != old_framebuffer as GLuint {
+                gles.BindFramebuffer(GL_READ_FRAMEBUFFER, old_read_fb);
+            }
+        }
         gles.ActiveTexture(gles2::TEXTURE0);
         gles.BindTexture(gles2::TEXTURE_2D, old_texture0_binding as GLuint);
         gles.ActiveTexture(old_active_texture as GLenum);
@@ -2162,6 +2255,11 @@ unsafe fn present_renderbuffer_es2(
     gles.BindBuffer(gles2::ARRAY_BUFFER, old_array_buffer as GLuint);
     gles.BindBuffer(gles2::ELEMENT_ARRAY_BUFFER, old_elem_buffer as GLuint);
     gles.BindFramebuffer(gles2::FRAMEBUFFER, old_framebuffer as GLuint);
+    if let Some(old_read_fb) = old_read_framebuffer {
+        if old_read_fb != old_framebuffer as GLuint {
+            gles.BindFramebuffer(GL_READ_FRAMEBUFFER, old_read_fb);
+        }
+    }
     gles.ActiveTexture(gles2::TEXTURE0);
     gles.BindTexture(gles2::TEXTURE_2D, old_texture0_binding as GLuint);
     gles.ActiveTexture(old_active_texture as GLenum);

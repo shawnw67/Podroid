@@ -23,6 +23,8 @@ const NSLibraryDirectory: NSSearchPathDirectory = 5;
 const NSDocumentDirectory: NSSearchPathDirectory = 9;
 const NSCachesDirectory: NSSearchPathDirectory = 13;
 const NSApplicationSupportDirectory: NSSearchPathDirectory = 14;
+const NSAllApplicationsDirectory: NSSearchPathDirectory = 100;
+const NSAllLibrariesDirectory: NSSearchPathDirectory = 101;
 
 type NSSearchPathDomainMask = NSUInteger;
 const NSUserDomainMask: NSSearchPathDomainMask = 1;
@@ -70,7 +72,7 @@ fn NSSearchPathForDirectoriesInDomains(
     assert!(expand_tilde);
 
     let dir = match directory {
-        NSApplicationDirectory => {
+        NSApplicationDirectory | NSAllApplicationsDirectory => {
             // This might not actually be correct. I haven't bothered to
             // test it because I can't think of a good reason an iPhone OS app
             // would have to request this;
@@ -78,7 +80,7 @@ fn NSSearchPathForDirectoriesInDomains(
             GuestPath::new(crate::fs::APPLICATIONS).to_owned()
         }
         NSDocumentDirectory => env.fs.home_directory().join("Documents"),
-        NSLibraryDirectory => env.fs.home_directory().join("Library"),
+        NSLibraryDirectory | NSAllLibrariesDirectory => env.fs.home_directory().join("Library"),
         NSCachesDirectory => env.fs.home_directory().join("Library").join("Caches"),
         NSApplicationSupportDirectory => env
             .fs

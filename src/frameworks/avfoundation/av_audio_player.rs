@@ -54,6 +54,9 @@ struct AVAudioPlayerHostObject {
     // before prepareToPlay is called; so it can be applied when it's called
     set_current_time: NSTimeInterval,
     volume: f32,
+    pan: f32,
+    rate: f32,
+    enable_rate: bool,
     is_playing: bool,
     num_of_loops: NSInteger,
 }
@@ -83,6 +86,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         current_packet: 0,
         set_current_time: 0.0,
         volume: 1.0,
+        pan: 0.0,
+        rate: 1.0,
+        enable_rate: false,
         is_playing: false,
         num_of_loops: 0
     });
@@ -137,12 +143,14 @@ pub const CLASSES: ClassExports = objc_classes! {
             this
         }
         Err(_) => {
-            let domain = ns_string::get_static_str(env, NSOSStatusErrorDomain);
-            let error = msg_class![env; NSError alloc];
-            let code = -1; // TODO: set a proper code
-            let error = msg![env; error initWithDomain:domain code:code userInfo:nil];
-            autorelease(env, error);
-            env.mem.write(out_error, error);
+            if !out_error.is_null() {
+                let domain = ns_string::get_static_str(env, NSOSStatusErrorDomain);
+                let error = msg_class![env; NSError alloc];
+                let code = -1; // TODO: set a proper code
+                let error = msg![env; error initWithDomain:domain code:code userInfo:nil];
+                autorelease(env, error);
+                env.mem.write(out_error, error);
+            }
 
             release(env, this);
             nil
@@ -178,6 +186,36 @@ pub const CLASSES: ClassExports = objc_classes! {
         let status = AudioQueueSetParameter(env, aq_ref, kAudioQueueParam_Volume, volume);
         assert_eq!(status, 0);
     }
+}
+
+- (f32)pan {
+    env.objc.borrow::<AVAudioPlayerHostObject>(this).pan
+}
+- (())setPan:(f32)pan {
+    let pan = pan.clamp(-1.0, 1.0);
+    log_dbg!("TODO: [(AVAudioPlayer*){:?} setPan:{}] (no-op)", this, pan);
+    env.objc.borrow_mut::<AVAudioPlayerHostObject>(this).pan = pan;
+}
+
+- (f32)rate {
+    env.objc.borrow::<AVAudioPlayerHostObject>(this).rate
+}
+- (())setRate:(f32)rate {
+    let rate = rate.clamp(0.5, 2.0);
+    log_dbg!("TODO: [(AVAudioPlayer*){:?} setRate:{}] (no-op)", this, rate);
+    env.objc.borrow_mut::<AVAudioPlayerHostObject>(this).rate = rate;
+}
+
+- (bool)enableRate {
+    env.objc.borrow::<AVAudioPlayerHostObject>(this).enable_rate
+}
+- (())setEnableRate:(bool)enable_rate {
+    log_dbg!(
+        "TODO: [(AVAudioPlayer*){:?} setEnableRate:{}] (no-op)",
+        this,
+        enable_rate
+    );
+    env.objc.borrow_mut::<AVAudioPlayerHostObject>(this).enable_rate = enable_rate;
 }
 
 - (())prepareToPlay {
@@ -286,7 +324,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     AudioQueueDispose(env, audio_queue.unwrap(), true);
     env.mem.free(audio_queue_buffers.unwrap().cast());
 
-    let &AVAudioPlayerHostObject { audio_file_url, output_callback, num_of_loops, audio_file_id, .. } = env.objc.borrow(this);
+    let &AVAudioPlayerHostObject {
+        audio_file_url,
+        output_callback,
+        num_of_loops,
+        audio_file_id,
+        pan,
+        rate,
+        enable_rate,
+        ..
+    } = env.objc.borrow(this);
     *env.objc.borrow_mut::<AVAudioPlayerHostObject>(this) = AVAudioPlayerHostObject {
         audio_file_url,
         output_callback,
@@ -299,6 +346,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         current_packet: 0,
         set_current_time: 0.0,
         volume: 1.0,
+        pan,
+        rate,
+        enable_rate,
         is_playing: false
     };
 }

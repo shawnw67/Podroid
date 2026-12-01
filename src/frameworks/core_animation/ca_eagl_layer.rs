@@ -161,7 +161,11 @@ fn search_for_fullscreen_eagl_layer(
     } else {
         parent_size
     };
-    let geometry_eq = |a: f32, b: f32| a == b || (red_alert_ipad && (a - b).abs() <= 0.01);
+    // Floating-point trig in [CALayer setFrame:] after a 90° rotation
+    // (cos(FRAC_PI_2) = -4.37e-8 in f32) introduces tiny rounding errors in
+    // bounds.size and position (e.g. 320.00003 vs 320.0). Allow a small
+    // tolerance so autorotated fullscreen layers still use the fast path.
+    let geometry_eq = |a: f32, b: f32| (a - b).abs() <= 0.01;
     let total_turns = (parent_turns + turns) % 4;
     let bounds_size = host_obj.bounds.size;
     let has_expected_size = geometry_eq(bounds_size.width, expected_size.width)

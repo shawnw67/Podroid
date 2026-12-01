@@ -574,6 +574,15 @@ pub const CLASSES: ClassExports = objc_classes! {
         ..
     } = env.objc.borrow_mut(this);
 
+    // The Gods inserts its splash view at index 1 even when its root view
+    // has no children. Keep the view visible rather than failing at startup.
+    let index = if env.bundle.bundle_identifier() == "com.wiyun.thegods"
+        && index == 1 && subviews.is_empty()
+    {
+        0
+    } else {
+        index
+    };
     subviews.insert(index as usize, view);
 
     assert!(index >= 0);
