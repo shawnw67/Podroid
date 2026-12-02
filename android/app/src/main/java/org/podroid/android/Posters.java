@@ -69,10 +69,26 @@ final class Posters {
         return id.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
+    private static String igdbId(String bundleId) {
+        if (bundleId == null) {
+            return null;
+        }
+        String direct = IGDB.get(bundleId);
+        if (direct != null) {
+            return direct;
+        }
+        for (Map.Entry<String, String> entry : IGDB.entrySet()) {
+            if (bundleId.startsWith(entry.getKey() + ".")) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     /// Where a downloaded poster is kept. IGDB covers have their ID in the
     /// name, so changing the table replaces an older poster.
     private static File posterFile(File dir, String bundleId, String name) {
-        String igdb = IGDB.get(bundleId);
+        String igdb = igdbId(bundleId);
         return new File(dir, key(bundleId, name) + (igdb != null ? ".igdb-" + igdb : "")
             + ".jpg");
     }
@@ -96,7 +112,7 @@ final class Posters {
         if (posterFile(dir, bundleId, name).isFile()) {
             return false;
         }
-        if (IGDB.containsKey(bundleId)) {
+        if (igdbId(bundleId) != null) {
             return true;
         }
         File none = new File(dir, key + ".none");
@@ -113,7 +129,7 @@ final class Posters {
         String key = key(bundleId, name);
         String imageUrl;
         try {
-            String igdb = IGDB.get(bundleId);
+            String igdb = igdbId(bundleId);
             String[] known = KNOWN.get(bundleId);
             imageUrl = igdb != null
                 ? "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/" + igdb + ".jpg"

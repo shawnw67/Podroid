@@ -435,8 +435,13 @@ const NARROW_GLYPH_WIDTH: CGFloat = 0.75;
 /// they come out small and far apart. Drawing them larger makes them readable.
 fn narrow_glyph_scale_for_app(env: &Environment) -> CGFloat {
     let (address, instruction) = MHFU_DRAW_GLYPH;
+    let bundle_id = env.bundle.bundle_identifier();
+    let is_mhfu = bundle_id == MHFU_BUNDLE_ID
+        || bundle_id
+            .strip_prefix(MHFU_BUNDLE_ID)
+            .is_some_and(|rest| rest.starts_with('.'));
     if env.window.is_some()
-        && env.bundle.bundle_identifier() == MHFU_BUNDLE_ID
+        && is_mhfu
         && env.mem.read(ConstPtr::<u32>::from_bits(address)) == instruction
     {
         MHFU_NARROW_GLYPH_SCALE

@@ -158,13 +158,20 @@ public class LauncherActivity extends Activity {
     private static final String PREF_P2G_WIDE = "p2gExpandedView";
     private static final String PREF_MHFU_WIDE = "mhfuExpandedView";
 
+    /// Matches either the exact bundle ID or a re-signed variant with a
+    /// dot-separated suffix (e.g. `jp.co.capcom.mhp2gjp.tb.<team>`).
+    private static boolean isBundleVariant(String bundleId, String baseId) {
+        return bundleId != null
+            && (baseId.equals(bundleId) || bundleId.startsWith(baseId + "."));
+    }
+
     /// The games P2G's expanded view (--p2g-wide-screen) supports, and where
     /// each one's choice is kept.
     private static String expandedViewPref(String bundleId) {
-        if (MHP2G_BUNDLE_ID.equals(bundleId)) {
+        if (isBundleVariant(bundleId, MHP2G_BUNDLE_ID)) {
             return PREF_P2G_WIDE;
         }
-        if (MHFU_BUNDLE_ID.equals(bundleId)) {
+        if (isBundleVariant(bundleId, MHFU_BUNDLE_ID)) {
             return PREF_MHFU_WIDE;
         }
         return null;
@@ -1291,7 +1298,8 @@ public class LauncherActivity extends Activity {
         });
 
         boolean identified = app.bundleId != null && !app.bundleId.isEmpty();
-        boolean hasPspSaves = MHP2G_BUNDLE_ID.equals(app.bundleId) || MHFU_BUNDLE_ID.equals(app.bundleId);
+        boolean hasPspSaves = isBundleVariant(app.bundleId, MHP2G_BUNDLE_ID)
+            || isBundleVariant(app.bundleId, MHFU_BUNDLE_ID);
         Runnable unidentified = () ->
             Toast.makeText(this, R.string.unknown_game_saves, Toast.LENGTH_LONG).show();
         LinearLayout saves = settingsSection(layout, R.string.game_settings_saves);

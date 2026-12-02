@@ -76,9 +76,17 @@ fn size(env: &mut Environment) -> Option<(id, Size, bool)> {
         s.projection.contains_key(&(share, c.program)),
     ))
 }
+fn is_bundle_variant(bundle_id: &str, base_id: &str) -> bool {
+    bundle_id == base_id
+        || bundle_id
+            .strip_prefix(base_id)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
 /// Whether the app is one this supports (see [validate] for its versions).
 pub fn supports(bundle_id: &str) -> bool {
-    matches!(bundle_id, "jp.co.capcom.mhp2gjp" | "jp.co.capcom.mhp2gwd")
+    is_bundle_variant(bundle_id, "jp.co.capcom.mhp2gjp")
+        || is_bundle_variant(bundle_id, "jp.co.capcom.mhp2gwd")
 }
 
 /// Check several independent method entry points in a supported ARMv7
@@ -104,6 +112,27 @@ pub fn validate(mem: &Mem) -> Result<(), String> {
             0x3872b0,
             &[
                 240, 181, 3, 175, 45, 233, 0, 13, 180, 176, 108, 70, 36, 240, 15, 4,
+            ],
+        ),
+    ];
+    // P2G 1.00.09 (1.00.10)
+    const P2G_1_00_09: &[(u32, &[u8])] = &[
+        (
+            0x38ca40,
+            &[
+                240, 181, 3, 175, 77, 248, 4, 141, 132, 176, 128, 70, 70, 242, 120, 48,
+            ],
+        ),
+        (
+            0x38cf40,
+            &[
+                240, 181, 3, 175, 45, 233, 0, 13, 173, 241, 16, 4, 36, 240, 15, 4,
+            ],
+        ),
+        (
+            0x38d384,
+            &[
+                240, 181, 3, 175, 45, 233, 0, 13, 176, 176, 108, 70, 36, 240, 15, 4,
             ],
         ),
     ];
@@ -134,10 +163,10 @@ pub fn validate(mem: &Mem) -> Result<(), String> {
                 == Some(bytes)
         })
     };
-    if matches(P2G) || matches(MHFU) {
+    if matches(P2G) || matches(P2G_1_00_09) || matches(MHFU) {
         Ok(())
     } else {
-        Err("Expanded view requires the supported ARMv7 executable (P2G 1.00.02 or Freedom Unite 1.00.11); disable expanded view for this IPA.".into())
+        Err("Expanded view requires the supported ARMv7 executable (P2G 1.00.02/1.00.09 or Freedom Unite 1.00.11); disable expanded view for this IPA.".into())
     }
 }
 /// Expand only landscape screen-sized drawable storage.
@@ -388,7 +417,7 @@ pub fn skip_glare(env: &mut Environment, mode: u32, first: i32, count: i32) -> b
     if !env.options.p2g_wide_screen
         || (mode, first, count) != (gl::TRIANGLE_STRIP, 0, 4)
         || env.cpu.regs()[14] != DRAW_RETURN
-        || env.bundle.bundle_identifier() != "jp.co.capcom.mhp2gjp"
+        || !is_bundle_variant(env.bundle.bundle_identifier(), "jp.co.capcom.mhp2gjp")
         || env
             .mem
             .get_bytes_fallible(ConstPtr::from_bits(0x2a13ee), DRAW_SITE.len() as u32)
