@@ -271,3 +271,7 @@ jp.co.capcom.mhp2gwd: --system-version=7.0 --allow-network-access --gamekit-auto
 # It's a 32-bit Unreal Engine 3 game whose threads are all busy, so it needs them
 # to run in parallel. It only uses glGetError() for logging.
 com.2k.bioshock: --parallel-guest --ignore-gl-errors --fastmem
+
+# DNF Swordman (Nexon Mobile) schedules its main NSTimer at 0.01s (100 Hz) and
+# runs sped up at 60 FPS on modern devices.
+com.nexonmobile.dnfswordman: --fps-limit=30

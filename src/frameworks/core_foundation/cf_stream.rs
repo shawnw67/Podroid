@@ -106,14 +106,17 @@ const FILE_OFFSET: &str = "kCFStreamPropertyFileCurrentOffset";
 fn alloc_read_stream(env: &mut Environment) -> CFReadStreamRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CFReadStream", &mut env.mem);
+        .get_known_class("_Podroid_CFMemoryReadStream", &mut env.mem);
     env.objc.alloc_object(
         class,
-        Box::new(CFReadStreamHostObject {
-            status: kCFStreamStatusNotOpen,
+        Box::new(MemoryReadStream {
+            bytes: ConstPtr::null(),
+            length: 0,
             offset: 0,
-            data: Vec::new(),
-            buffer: None,
+            owns_bytes: false,
+            status: NOT_OPEN,
+            file_path: None,
+            events: StreamEvents::default(),
         }),
         &mut env.mem,
     )
@@ -122,15 +125,13 @@ fn alloc_read_stream(env: &mut Environment) -> CFReadStreamRef {
 fn alloc_write_stream(env: &mut Environment) -> CFWriteStreamRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CFWriteStream", &mut env.mem);
+        .get_known_class("_Podroid_CFMemoryWriteStream", &mut env.mem);
     env.objc.alloc_object(
         class,
-        Box::new(CFWriteStreamHostObject {
-            status: kCFStreamStatusNotOpen,
-            data: Vec::new(),
-            file_path: None,
-            append: false,
-            offset: 0,
+        Box::new(MemoryWriteStream {
+            buffer: WriteBuffer::Allocated(Vec::new()),
+            status: NOT_OPEN,
+            events: StreamEvents::default(),
         }),
         &mut env.mem,
     )
@@ -138,43 +139,8 @@ fn alloc_write_stream(env: &mut Environment) -> CFWriteStreamRef {
 
 const kCFStreamErrorDomainCustom: CFStreamErrorDomain = -1;
 
-#[derive(Default)]
-struct CFReadStreamHostObject {
-    #[allow(dead_code)]
-    status: CFStreamStatus,
-    #[allow(dead_code)]
-    offset: usize,
-    #[allow(dead_code)]
-    data: Vec<u8>,
-    #[allow(dead_code)]
-    buffer: Option<MutPtr<u8>>,
-}
-
-impl HostObject for CFReadStreamHostObject {}
-
 // CFStreamErrorDomain
 type CFStreamErrorDomain = i32;
-
-#[derive(Default)]
-struct CFWriteStreamHostObject {
-    #[allow(dead_code)]
-    status: CFStreamStatus,
-    #[allow(dead_code)]
-    data: Vec<u8>,
-    #[allow(dead_code)]
-    file_path: Option<String>,
-    #[allow(dead_code)]
-    append: bool,
-    #[allow(dead_code)]
-    offset: usize,
-}
-
-impl HostObject for CFWriteStreamHostObject {}
-
-const kCFStreamStatusNotOpen: CFStreamStatus = 0;
-
-// CFStreamStatus
-type CFStreamStatus = i32;
 
 /// Allocate a `_Podroid_CFReadStream` for CFNetwork's dummy handle.
 pub(crate) fn alloc_read_stream_for_cf_network(env: &mut Environment) -> u32 {
@@ -228,6 +194,45 @@ pub const CONSTANTS: ConstantExports = &[
 pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
 @implementation _Podroid_CFMemoryReadStream: NSObject
+- (())scheduleInRunLoop:(id)run_loop forMode:(id)mode {
+    CFReadStreamScheduleWithRunLoop(env, this, run_loop, mode);
+}
+- (())removeFromRunLoop:(id)run_loop forMode:(id)mode {
+    CFReadStreamUnscheduleFromRunLoop(env, this, run_loop, mode);
+}
+- (())open {
+    let _ = CFReadStreamOpen(env, this);
+}
+- (())close {
+    CFReadStreamClose(env, this);
+}
+- (u32)streamStatus {
+    CFReadStreamGetStatus(env, this) as u32
+}
+- (id)streamError {
+    nil
+}
+- (id)delegate {
+    nil
+}
+- (())setDelegate:(id)_delegate {}
+- (id)propertyForKey:(id)key {
+    let prop = CFReadStreamCopyProperty(env, this, key);
+    if prop == nil {
+        nil
+    } else {
+        crate::objc::autorelease(env, prop)
+    }
+}
+- (bool)setProperty:(id)value forKey:(id)key {
+    CFReadStreamSetProperty(env, this, key, value)
+}
+- (bool)hasBytesAvailable {
+    CFReadStreamHasBytesAvailable(env, this)
+}
+- (i32)read:(MutPtr<u8>)buffer maxLength:(u32)len {
+    CFReadStreamRead(env, this, buffer, len as i32)
+}
 - (())dealloc {
     let host = env.objc.borrow::<MemoryReadStream>(this);
     let (bytes, owns, client) = (host.bytes, host.owns_bytes, host.events.client);
@@ -237,6 +242,28 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 @end
 @implementation _Podroid_CFMemoryWriteStream: NSObject
+- (())scheduleInRunLoop:(id)run_loop forMode:(id)mode {
+    CFWriteStreamScheduleWithRunLoop(env, this, run_loop, mode);
+}
+- (())removeFromRunLoop:(id)run_loop forMode:(id)mode {
+    CFWriteStreamUnscheduleFromRunLoop(env, this, run_loop, mode);
+}
+- (())open {
+    let _ = CFWriteStreamOpen(env, this);
+}
+- (())close {
+    CFWriteStreamClose(env, this);
+}
+- (u32)streamStatus {
+    CFWriteStreamGetStatus(env, this) as u32
+}
+- (id)streamError {
+    nil
+}
+- (id)delegate {
+    nil
+}
+- (())setDelegate:(id)_delegate {}
 - (())dealloc {
     let client = env.objc.borrow::<MemoryWriteStream>(this).events.client;
     release_client(env, client);

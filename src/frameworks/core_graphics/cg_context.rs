@@ -495,14 +495,14 @@ fn CGContextSetInterpolationQuality(
     context: CGContextRef,
     quality: CGInterpolationQuality,
 ) {
-    log!(
+    log_dbg!(
         "TODO: CGContextSetInterpolationQuality({:?}, {:?})",
         context,
         quality
     );
 }
 fn CGContextSetAllowsAntialiasing(_env: &mut Environment, context: CGContextRef, allow: bool) {
-    log!(
+    log_dbg!(
         "TODO: CGContextSetAllowsAntialiasing({:?}, {})",
         context,
         allow
@@ -510,7 +510,7 @@ fn CGContextSetAllowsAntialiasing(_env: &mut Environment, context: CGContextRef,
 }
 
 fn CGContextSetShouldSmoothFonts(_env: &mut Environment, context: CGContextRef, should: bool) {
-    log!(
+    log_dbg!(
         "TODO: CGContextSetShouldSmoothFonts({:?}, {})",
         context,
         should

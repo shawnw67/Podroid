@@ -366,6 +366,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+// `unsigned long` is 32-bit on iPhone OS.
+- (id)initWithUnsignedLong:(u32)value {
+    *env.objc.borrow_mut(this) = NSNumberHostObject::UnsignedInt(value);
+    this
+}
+
 - (id)initWithInt:(i32)value {
     *env.objc.borrow_mut(this) = NSNumberHostObject::Int(value);
     this
@@ -458,6 +464,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (u32)unsignedIntValue {
+    env.objc.borrow::<NSNumberHostObject>(this).as_unsigned_int()
+}
+
+// `unsigned long` is 32-bit on iPhone OS.
+- (u32)unsignedLongValue {
     env.objc.borrow::<NSNumberHostObject>(this).as_unsigned_int()
 }
 

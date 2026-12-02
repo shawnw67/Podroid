@@ -392,6 +392,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, array_imm)
 }
 
+- (id)sortedArrayUsingComparator:(id)cmptr {
+    let array = msg![env; this mutableCopy];
+    () = msg![env; array sortUsingComparator:cmptr];
+    let array_imm = msg![env; array copy];
+    release(env, array);
+    autorelease(env, array_imm)
+}
+
 - (NSUInteger)hash {
     // TODO: define better hash
     msg![env; this count]
@@ -813,6 +821,35 @@ pub const CLASSES: ClassExports = objc_classes! {
         &mut |(env, array), l, r| {
             let (l, r): (usize, usize) = (l.try_into().unwrap(), r.try_into().unwrap());
             comparator.call_from_host(env, (array[l], array[r], context))
+        },
+        &mut |(_, array), l, r| {
+            let (l, r): (usize, usize) = (l.try_into().unwrap(), r.try_into().unwrap());
+            array.swap(l, r);
+        },
+    );
+    let (env, _) = user_data;
+    env.objc.borrow_mut::<ArrayHostObject>(this).array = array;
+}
+
+- (())sortUsingComparator:(id)cmptr {
+    if cmptr == nil {
+        return;
+    }
+    let invoke_ptr: u32 = env.mem.read(cmptr.cast::<u32>() + 3u32);
+    if invoke_ptr == 0 {
+        return;
+    }
+    let invoke = GuestFunction::from_addr_with_thumb_bit(invoke_ptr);
+    let host_object: &mut ArrayHostObject = env.objc.borrow_mut(this);
+    let mut array = std::mem::take(&mut host_object.array);
+    let len = array.len().try_into().unwrap();
+    let mut user_data = (env, &mut array);
+    qsort_generic(
+        &mut user_data,
+        len,
+        &mut |(env, array), l, r| {
+            let (l, r): (usize, usize) = (l.try_into().unwrap(), r.try_into().unwrap());
+            invoke.call_from_host(env, (cmptr, array[l], array[r]))
         },
         &mut |(_, array), l, r| {
             let (l, r): (usize, usize) = (l.try_into().unwrap(), r.try_into().unwrap());

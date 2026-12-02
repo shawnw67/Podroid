@@ -30,7 +30,7 @@ use crate::objc::{
     HostObject, NSZonePtr, ObjC,
 };
 use crate::{fs, Environment};
-use encoding_rs::{SHIFT_JIS, WINDOWS_1252};
+use encoding_rs::{EUC_KR, GB18030, GBK, MACINTOSH, SHIFT_JIS, WINDOWS_1252};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Write;
@@ -49,6 +49,10 @@ pub const NSUTF16StringEncoding: NSUInteger = NSUnicodeStringEncoding;
 pub const NSUTF16BigEndianStringEncoding: NSUInteger = 0x90000100;
 pub const NSUTF16LittleEndianStringEncoding: NSUInteger = 0x94000100;
 pub const NSUTF32StringEncoding: NSUInteger = 0x8c000100;
+// CFStringEncoding values mapped via 0x80000000 | cf_encoding
+pub const NSGB18030StringEncoding: NSUInteger = 0x80000632;
+pub const NSEUCCNStringEncoding: NSUInteger = 0x80000930;
+pub const NSEUCKRStringEncoding: NSUInteger = 0x80000940;
 
 pub type NSStringCompareOptions = NSUInteger;
 pub const NSCaseInsensitiveSearch: NSUInteger = 1;
@@ -63,6 +67,10 @@ const C_STRING_FRIENDLY_ENCODINGS: &[NSStringEncoding] = &[
     NSWindowsCP1252StringEncoding,
     NSMacOSRomanStringEncoding,
     NSISOLatin1StringEncoding,
+    NSShiftJISStringEncoding,
+    NSGB18030StringEncoding,
+    NSEUCCNStringEncoding,
+    NSEUCKRStringEncoding,
 ];
 
 pub const NSMaximumStringLength: NSUInteger = (i32::MAX - 1) as _;
@@ -112,11 +120,12 @@ impl StringHostObject {
                 let string = unsafe { String::from_utf8_unchecked(bytes.into_owned()) };
                 StringHostObject::Utf8(Cow::Owned(string))
             }
-            NSMacOSRomanStringEncoding | NSISOLatin1StringEncoding => {
-                // TODO: support non ASCII symbols
-                assert!(bytes.iter().all(|byte| byte.is_ascii()));
-                // Safety: guaranteed by above assertion
-                let string = unsafe { String::from_utf8_unchecked(bytes.into_owned()) };
+            NSMacOSRomanStringEncoding => {
+                let (cow, _, _) = MACINTOSH.decode(&bytes);
+                StringHostObject::Utf8(Cow::Owned(cow.into_owned()))
+            }
+            NSISOLatin1StringEncoding => {
+                let string: String = bytes.iter().map(|&b| b as char).collect();
                 StringHostObject::Utf8(Cow::Owned(string))
             }
             NSUTF8StringEncoding => {
@@ -135,6 +144,27 @@ impl StringHostObject {
                 assert!(!had_errors);
                 log_dbg!("ShiftJIS decoded {:?}", cow);
                 StringHostObject::Utf8(Cow::Owned(cow.to_string()))
+            }
+            NSEUCKRStringEncoding => {
+                let (cow, _, had_errors) = EUC_KR.decode(&bytes);
+                if had_errors {
+                    log!("Warning: EUC-KR decode had errors for {:?}", cow);
+                }
+                StringHostObject::Utf8(Cow::Owned(cow.into_owned()))
+            }
+            NSEUCCNStringEncoding => {
+                let (cow, _, had_errors) = GBK.decode(&bytes);
+                if had_errors {
+                    log!("Warning: EUC-CN/GBK decode had errors for {:?}", cow);
+                }
+                StringHostObject::Utf8(Cow::Owned(cow.into_owned()))
+            }
+            NSGB18030StringEncoding => {
+                let (cow, _, had_errors) = GB18030.decode(&bytes);
+                if had_errors {
+                    log!("Warning: GB18030 decode had errors for {:?}", cow);
+                }
+                StringHostObject::Utf8(Cow::Owned(cow.into_owned()))
             }
             NSUTF16StringEncoding
             | NSUTF16BigEndianStringEncoding
@@ -945,12 +975,30 @@ pub const CLASSES: ClassExports = objc_classes! {
         NSUTF8StringEncoding => {
             string.as_bytes().to_vec()
         },
+        NSEUCKRStringEncoding => {
+            let (cow, _, _) = EUC_KR.encode(&string);
+            cow.into_owned()
+        },
+        NSEUCCNStringEncoding => {
+            let (cow, _, _) = GBK.encode(&string);
+            cow.into_owned()
+        },
+        NSGB18030StringEncoding => {
+            let (cow, _, _) = GB18030.encode(&string);
+            cow.into_owned()
+        },
         NSUTF16LittleEndianStringEncoding => string.encode_utf16().flat_map(u16::to_le_bytes).collect(),
         NSUTF32StringEncoding => string.chars().flat_map(|c| (c as u32).to_le_bytes()).collect(),
         _ => unimplemented!("{}", encoding),
     };
     let null_size: GuestUSize = match encoding {
-        NSUTF8StringEncoding | NSASCIIStringEncoding | NSMacOSRomanStringEncoding | NSISOLatin1StringEncoding => 1,
+        NSUTF8StringEncoding
+        | NSASCIIStringEncoding
+        | NSMacOSRomanStringEncoding
+        | NSISOLatin1StringEncoding
+        | NSEUCKRStringEncoding
+        | NSEUCCNStringEncoding
+        | NSGB18030StringEncoding => 1,
         NSUTF16LittleEndianStringEncoding => 2,
         NSUTF32StringEncoding => 4,
         _ => unimplemented!()
@@ -1455,6 +1503,19 @@ pub const CLASSES: ClassExports = objc_classes! {
     () = msg![env; this setString:res];
 }
 
+- (NSUInteger)replaceOccurrencesOfString:(id)target
+                              withString:(id)replacement
+                                 options:(NSStringCompareOptions)options
+                                   range:(NSRange)search_range {
+    let sub: id = msg![env; this substringWithRange:search_range];
+    let (replaced, count) =
+        string_by_replacing_occurrences_with_count(env, sub, target, replacement, options);
+    if count > 0 {
+        () = msg![env; this replaceCharactersInRange:search_range withString:replaced];
+    }
+    count
+}
+
 @end
 
 // Our private subclass that is the single implementation of NSString for the
@@ -1520,7 +1581,11 @@ pub const CLASSES: ClassExports = objc_classes! {
              length:(NSUInteger)len
            encoding:(NSStringEncoding)encoding {
     // TODO: error handling
-    let slice = env.mem.bytes_at(bytes, len);
+    let slice = if len == 0 {
+        &[]
+    } else {
+        env.mem.bytes_at(bytes, len)
+    };
     let host_object = StringHostObject::decode(Cow::Borrowed(slice), encoding);
 
     *env.objc.borrow_mut(this) = host_object;
@@ -1778,7 +1843,11 @@ pub const CLASSES: ClassExports = objc_classes! {
              length:(NSUInteger)len
            encoding:(NSStringEncoding)encoding {
     // TODO: error handling
-    let slice = env.mem.bytes_at(bytes, len);
+    let slice = if len == 0 {
+        &[]
+    } else {
+        env.mem.bytes_at(bytes, len)
+    };
     let host_object = StringHostObject::decode(Cow::Borrowed(slice), encoding);
 
     *env.objc.borrow_mut(this) = host_object;
@@ -1859,18 +1928,20 @@ fn data_using_encoding_lossy_inner(
             to_rust_string(env, this)
         );
     }
-    assert!(
-        encoding == NSUTF8StringEncoding
-            || encoding == NSASCIIStringEncoding
-            || encoding == NSISOLatin1StringEncoding
-    );
-
     let string = to_rust_string(env, this);
-    if encoding == NSASCIIStringEncoding || encoding == NSISOLatin1StringEncoding {
-        assert!(string.as_bytes().iter().all(|byte| byte.is_ascii()));
-    }
-    let c_string = env.mem.alloc_and_write_cstr(string.as_bytes());
-    let length: NSUInteger = (string.len() + 1).try_into().unwrap();
+    let encoded: Cow<[u8]> = match encoding {
+        NSUTF8StringEncoding => Cow::Borrowed(string.as_bytes()),
+        NSASCIIStringEncoding | NSISOLatin1StringEncoding => {
+            assert!(string.as_bytes().iter().all(|byte| byte.is_ascii()));
+            Cow::Borrowed(string.as_bytes())
+        }
+        NSEUCKRStringEncoding => EUC_KR.encode(&string).0,
+        NSEUCCNStringEncoding => GBK.encode(&string).0,
+        NSGB18030StringEncoding => GB18030.encode(&string).0,
+        _ => unimplemented!("dataUsingEncoding: {encoding:#x}"),
+    };
+    let c_string = env.mem.alloc_and_write_cstr(&encoded);
+    let length: NSUInteger = (encoded.len() + 1).try_into().unwrap();
 
     msg_class![env; NSData dataWithBytesNoCopy:(c_string.cast_void()) length:length]
 }
@@ -2207,37 +2278,34 @@ pub fn get_bytes_buffer_inner(
     encoding: NSStringEncoding,
     include_null_terminator: bool,
 ) -> bool {
-    // TODO: other encodings
-    assert!(
-        encoding == NSUTF8StringEncoding
-            || encoding == NSASCIIStringEncoding
-            || encoding == NSMacOSRomanStringEncoding
-            || encoding == NSISOLatin1StringEncoding
-    );
-
     let src = to_rust_string(env, str);
-    if encoding == NSASCIIStringEncoding
-        || encoding == NSMacOSRomanStringEncoding
-        || encoding == NSISOLatin1StringEncoding
-    {
-        // TODO: properly support Mac OS Roman and ISO Latin 1 encoding.
-        // The first 128 characters are identical to the ASCII
-        assert!(src.as_bytes().iter().all(|byte| byte.is_ascii()));
-    }
+    let encoded: Cow<[u8]> = match encoding {
+        NSUTF8StringEncoding => Cow::Borrowed(src.as_bytes()),
+        NSASCIIStringEncoding | NSMacOSRomanStringEncoding | NSISOLatin1StringEncoding => {
+            // TODO: properly support Mac OS Roman and ISO Latin 1 encoding.
+            // The first 128 characters are identical to the ASCII
+            assert!(src.as_bytes().iter().all(|byte| byte.is_ascii()));
+            Cow::Borrowed(src.as_bytes())
+        }
+        NSEUCKRStringEncoding => EUC_KR.encode(&src).0,
+        NSEUCCNStringEncoding => GBK.encode(&src).0,
+        NSGB18030StringEncoding => GB18030.encode(&src).0,
+        _ => unimplemented!("get_bytes_buffer_inner encoding: {encoding:#x}"),
+    };
     let dest = env.mem.bytes_at_mut(buffer, buffer_size);
     let src_len = if include_null_terminator {
-        src.len() + 1
+        encoded.len() + 1
     } else {
-        src.len()
+        encoded.len()
     };
     if dest.len() < src_len {
         return false;
     }
 
     let iter: Box<dyn Iterator<Item = &u8>> = if include_null_terminator {
-        Box::new(src.as_bytes().iter().chain(b"\0".iter()))
+        Box::new(encoded.iter().chain(b"\0".iter()))
     } else {
-        Box::new(src.as_bytes().iter())
+        Box::new(encoded.iter())
     };
     for (i, &byte) in iter.enumerate() {
         dest[i] = byte;
@@ -2256,6 +2324,16 @@ fn string_by_replacing_occurrences_inner(
     replacement: id, // NSString *
     options: NSStringCompareOptions,
 ) -> id {
+    string_by_replacing_occurrences_with_count(env, source, target, replacement, options).0
+}
+
+fn string_by_replacing_occurrences_with_count(
+    env: &mut Environment,
+    source: id,      // NSString *
+    target: id,      // NSString *
+    replacement: id, // NSString *
+    options: NSStringCompareOptions,
+) -> (id, NSUInteger) {
     // TODO: support foreign subclasses (perhaps via a helper function that
     // copies the string first)
     let mut main_iter = env
@@ -2274,21 +2352,26 @@ fn string_by_replacing_occurrences_inner(
     // Zero-length target case
     if target_iter.clone().next().is_none() {
         let res = msg![env; source copy];
-        return autorelease(env, res);
+        return (autorelease(env, res), 0);
     }
 
-    let case_insensitive = match options {
-        0 => false, // No options mean literal match
-        NSCaseInsensitiveSearch => true,
-        _ => unimplemented!(),
-    };
+    let case_insensitive = (options & NSCaseInsensitiveSearch) != 0;
+    let unsupported = options & !(NSCaseInsensitiveSearch | NSLiteralSearch);
+    if unsupported != 0 {
+        log!(
+            "Warning: ignoring unsupported replaceOccurrences options {:#x}",
+            unsupported
+        );
+    }
 
     let mut result: Utf16String = Vec::new();
+    let mut count: NSUInteger = 0;
     loop {
         if let Some(new_main_iter) = main_iter.strip_prefix(&target_iter, case_insensitive) {
             // matched target, replace it
             result.extend(replacement_iter.clone());
             main_iter = new_main_iter;
+            count += 1;
         } else {
             // no match, copy as normal
             match main_iter.next() {
@@ -2303,7 +2386,7 @@ fn string_by_replacing_occurrences_inner(
     // worth the effort, but it's an interesting question.
     let result_ns_string = msg_class![env; _Podroid_NSString alloc];
     *env.objc.borrow_mut(result_ns_string) = StringHostObject::Utf16(result);
-    autorelease(env, result_ns_string)
+    (autorelease(env, result_ns_string), count)
 }
 
 /// The value of the decimal integer at the start of `s`, after leading

@@ -20,7 +20,8 @@ use crate::audio::decode_ima4;
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::carbon_core::{eofErr, paramErr, OSStatus};
 use crate::frameworks::core_audio_types::{
-    debug_fourcc, fourcc, kAudioFormatAppleIMA4, kAudioFormatLinearPCM, AudioStreamBasicDescription,
+    debug_fourcc, fourcc, kAudioFormatAppleIMA4, kAudioFormatFlagIsSignedInteger,
+    kAudioFormatLinearPCM, AudioStreamBasicDescription,
 };
 use crate::frameworks::core_foundation::cf_url::CFURLRef;
 use crate::frameworks::foundation::ns_url::to_rust_path;
@@ -104,6 +105,38 @@ fn decode_ima4_file(env: &mut Environment, file: ExtAudioFileRef, channels: u32)
                 pcm.extend_from_slice(&channel_packet[i].to_le_bytes());
             }
         }
+    }
+    pcm
+}
+
+/// Convert a whole 8-bit linear PCM file to interleaved 16-bit signed PCM.
+fn decode_lpcm_8_to_16_file(
+    env: &mut Environment,
+    file: ExtAudioFileRef,
+    src_is_signed: bool,
+) -> Vec<u8> {
+    let guest_audio_file =
+        State::get(&mut env.framework_state).extended_audio_files[&file].guest_audio_file;
+    let audio_file = &mut env
+        .framework_state
+        .audio_toolbox
+        .audio_file
+        .audio_files
+        .get_mut(&guest_audio_file)
+        .unwrap()
+        .as_real_mut()
+        .unwrap();
+    let mut data = vec![0u8; audio_file.byte_count() as usize];
+    let read = audio_file.read_bytes(0, &mut data).unwrap();
+    data.truncate(read);
+    let mut pcm = Vec::with_capacity(data.len() * 2);
+    for b in data {
+        let sample: i16 = if src_is_signed {
+            (b as i8 as i16) << 8
+        } else {
+            ((b as i16) - 128) << 8
+        };
+        pcm.extend_from_slice(&sample.to_le_bytes());
     }
     pcm
 }
@@ -261,14 +294,25 @@ fn ExtAudioFileSetProperty(
         return 0; // success
     }
     // TODO: support more audio format conversions
-    assert!(
-        audio_desc.format_id == kAudioFormatAppleIMA4
-            && client_audio_desc.bits_per_channel == 16
-            && client_audio_desc.channels_per_frame == audio_desc.channels_per_frame
-            && client_audio_desc.sample_rate == audio_desc.sample_rate,
-        "TODO: ExtAudioFile conversion from {audio_desc:?} to {client_audio_desc:?}"
-    );
-    let decoded = decode_ima4_file(env, in_ext_audio_file, audio_desc.channels_per_frame);
+    let decoded = if audio_desc.format_id == kAudioFormatAppleIMA4
+        && client_audio_desc.bits_per_channel == 16
+        && client_audio_desc.channels_per_frame == audio_desc.channels_per_frame
+        && client_audio_desc.sample_rate == audio_desc.sample_rate
+    {
+        decode_ima4_file(env, in_ext_audio_file, audio_desc.channels_per_frame)
+    } else if audio_desc.format_id == kAudioFormatLinearPCM
+        && audio_desc.bits_per_channel == 8
+        && client_audio_desc.format_id == kAudioFormatLinearPCM
+        && client_audio_desc.bits_per_channel == 16
+        && (client_audio_desc.format_flags & kAudioFormatFlagIsSignedInteger) != 0
+        && client_audio_desc.channels_per_frame == audio_desc.channels_per_frame
+        && client_audio_desc.sample_rate == audio_desc.sample_rate
+    {
+        let src_is_signed = (audio_desc.format_flags & kAudioFormatFlagIsSignedInteger) != 0;
+        decode_lpcm_8_to_16_file(env, in_ext_audio_file, src_is_signed)
+    } else {
+        panic!("TODO: ExtAudioFile conversion from {audio_desc:?} to {client_audio_desc:?}");
+    };
     State::get(&mut env.framework_state)
         .extended_audio_files
         .get_mut(&in_ext_audio_file)

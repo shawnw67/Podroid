@@ -7,11 +7,12 @@
 
 use super::NSTimeInterval;
 use crate::dyld::HostFunction;
+use crate::environment::ThreadId;
 use crate::frameworks::core_foundation::CFTypeRef;
 use crate::frameworks::foundation::NSUInteger;
 use crate::libc::pthread::thread::{
     pthread_attr_init, pthread_attr_setdetachstate, pthread_attr_setstacksize, pthread_attr_t,
-    pthread_create, pthread_self, pthread_t, PTHREAD_CREATE_DETACHED,
+    pthread_create, pthread_self, pthread_t, thread_id_for_pthread, PTHREAD_CREATE_DETACHED,
 };
 use crate::mem::{guest_size_of, Mem, MutPtr};
 use crate::objc::{
@@ -44,8 +45,16 @@ struct NSThreadHostObject {
     finished: bool,
     stack_size: NSUInteger,
     tolerate_type_mismatch: bool,
+    thread_id: Option<ThreadId>,
 }
 impl HostObject for NSThreadHostObject {}
+
+pub(super) fn thread_id_for_ns_thread(env: &mut Environment, thread: id) -> Option<ThreadId> {
+    if thread == nil {
+        return None;
+    }
+    env.objc.borrow::<NSThreadHostObject>(thread).thread_id
+}
 
 pub const CLASSES: ClassExports = objc_classes! {
 
@@ -63,6 +72,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         finished: false,
         stack_size: Mem::SECONDARY_THREAD_DEFAULT_STACK_SIZE,
         tolerate_type_mismatch: false,
+        thread_id: None,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -93,6 +103,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         // We lazily instantiate NSThreads for POSIX threads
         let ns_thread: id = msg_class![env; NSThread alloc];
         let ns_thread: id = msg![env; ns_thread init];
+        env.objc
+            .borrow_mut::<NSThreadHostObject>(ns_thread)
+            .thread_id = Some(env.current_thread);
         State::get(env).ns_threads.insert(pthread, ns_thread);
     }
     *State::get(env).ns_threads.get(&pthread).unwrap()
@@ -153,6 +166,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     pthread_create(env, thread_ptr, attr.cast_const(), gf, this.cast());
 
     let pthread = env.mem.read(thread_ptr);
+    let tid = thread_id_for_pthread(env, pthread);
+    env.objc.borrow_mut::<NSThreadHostObject>(this).thread_id = tid;
     assert!(!State::get(env).ns_threads.contains_key(&pthread));
     State::get(env).ns_threads.insert(pthread, this);
 

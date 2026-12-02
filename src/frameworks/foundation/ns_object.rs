@@ -18,8 +18,10 @@ use super::ns_string::{from_rust_string, to_rust_string};
 use super::{NSTimeInterval, NSUInteger};
 use crate::abi::CallFromHost;
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
-use crate::frameworks::foundation::ns_run_loop::{add_perform_request, cancel_perform_requests};
-use crate::frameworks::foundation::ns_thread::detach_new_thread_inner;
+use crate::frameworks::foundation::ns_run_loop::{
+    add_perform_request, cancel_perform_requests, run_loop_for_thread,
+};
+use crate::frameworks::foundation::ns_thread::{detach_new_thread_inner, thread_id_for_ns_thread};
 use crate::libc::semaphore::{host_destroy_semaphore, sem_wait};
 use crate::mem::MutVoidPtr;
 use crate::objc::{
@@ -458,6 +460,51 @@ forUndefinedKey:(id)key { // NSString*
         sem_wait(env, sem);
         host_destroy_semaphore(env, sem);
     }
+}
+
+- (())performSelector:(SEL)sel
+             onThread:(id)thread
+           withObject:(id)arg
+        waitUntilDone:(bool)wait {
+    log_dbg!(
+        "performSelector:{} onThread:{:?} withObject:{:?} waitUntilDone:{}",
+        sel.as_str(&env.mem),
+        thread,
+        arg,
+        wait
+    );
+    let Some(target_thread_id) = thread_id_for_ns_thread(env, thread) else {
+        log!(
+            "Warning: performSelector:{} onThread:{:?} — thread not started/unknown, ignoring",
+            sel.as_str(&env.mem),
+            thread
+        );
+        return;
+    };
+    if wait && env.current_thread == target_thread_id {
+        if sel.as_str(&env.mem).ends_with(':') {
+            () = msg_send(env, (this, sel, arg));
+        } else {
+            assert!(arg.is_null());
+            () = msg_send(env, (this, sel));
+        }
+        return;
+    }
+    let ns_run_loop_class = env.objc.get_known_class("NSRunLoop", &mut env.mem);
+    let run_loop = run_loop_for_thread(env, ns_run_loop_class, target_thread_id);
+    let sem = add_perform_request(env, run_loop, this, sel, arg, None, wait);
+    if wait {
+        sem_wait(env, sem);
+        host_destroy_semaphore(env, sem);
+    }
+}
+
+- (())performSelector:(SEL)sel
+             onThread:(id)thread
+           withObject:(id)arg
+        waitUntilDone:(bool)wait
+                modes:(id)_modes {
+    msg![env; this performSelector:sel onThread:thread withObject:arg waitUntilDone:wait]
 }
 
 // UINibLoadingAdditions protocol

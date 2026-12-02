@@ -6,7 +6,7 @@
 //! The `NSScanner` class.
 
 use crate::frameworks::foundation::ns_string::{from_u16_vec, to_rust_string};
-use crate::frameworks::foundation::{unichar, NSNotFound, NSRange, NSUInteger};
+use crate::frameworks::foundation::{unichar, NSInteger, NSNotFound, NSRange, NSUInteger};
 use crate::mem::MutPtr;
 use crate::objc::{
     autorelease, id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,
@@ -234,12 +234,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     let st = to_rust_string(env, left);
     let mut cutoff = st.len();
     for (i, c) in st.char_indices() {
-        if !c.is_ascii_digit() && c != '+' && c != '-' {
+        if !c.is_ascii_digit() && !(i == 0 && (c == '+' || c == '-')) {
             cutoff = i;
             break;
         }
     }
-    if cutoff == 0 {
+    if cutoff == 0 || (cutoff == 1 && (st.starts_with('+') || st.starts_with('-'))) {
         log_dbg!("scanInt: no valid int found for '{}'", st);
         *env.objc.borrow_mut::<NSScannerHostObject>(this) = NSScannerHostObject { to_be_skipped, string, len, pos };
         return false;
@@ -254,6 +254,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     *env.objc.borrow_mut::<NSScannerHostObject>(this) = NSScannerHostObject { to_be_skipped, string, len, pos: pos + cutoff as NSUInteger };
     true
+}
+
+- (bool)scanInteger:(MutPtr<NSInteger>)result {
+    msg![env; this scanInt:result]
 }
 
 @end

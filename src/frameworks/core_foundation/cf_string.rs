@@ -129,6 +129,9 @@ fn CFStringCreateWithCharacters(
 pub type CFStringEncoding = u32;
 pub const kCFStringEncodingMacRoman: CFStringEncoding = 0;
 pub const kCFStringEncodingASCII: CFStringEncoding = 0x600;
+pub const kCFStringEncodingGB_18030_2000: CFStringEncoding = 0x0632;
+pub const kCFStringEncodingEUC_CN: CFStringEncoding = 0x0930;
+pub const kCFStringEncodingEUC_KR: CFStringEncoding = 0x0940;
 pub const kCFStringEncodingUTF8: CFStringEncoding = 0x8000100;
 pub const kCFStringEncodingUnicode: CFStringEncoding = 0x100;
 pub const kCFStringEncodingUTF16: CFStringEncoding = kCFStringEncodingUnicode;
@@ -141,6 +144,9 @@ fn CFStringIsEncodingAvailable(_env: &mut Environment, encoding: CFStringEncodin
         encoding,
         kCFStringEncodingMacRoman
             | kCFStringEncodingASCII
+            | kCFStringEncodingGB_18030_2000
+            | kCFStringEncodingEUC_CN
+            | kCFStringEncodingEUC_KR
             | kCFStringEncodingUTF8
             | kCFStringEncodingUTF16
             | kCFStringEncodingUTF16BE
@@ -160,6 +166,9 @@ fn CFStringConvertEncodingToIANACharSetName(
     let name = match encoding {
         kCFStringEncodingMacRoman => "macintosh",
         kCFStringEncodingASCII => "us-ascii",
+        kCFStringEncodingGB_18030_2000 => "gb18030",
+        kCFStringEncodingEUC_CN => "gb2312",
+        kCFStringEncodingEUC_KR => "euc-kr",
         kCFStringEncodingUTF8 => "utf-8",
         kCFStringEncodingUTF16 => "utf-16",
         kCFStringEncodingUTF16BE => "utf-16be",
@@ -180,7 +189,12 @@ fn CFStringGetMaximumSizeForEncoding(
     }
     let bytes_per_unit = match encoding {
         kCFStringEncodingUTF8 => 3,
-        kCFStringEncodingUTF16 | kCFStringEncodingUTF16BE | kCFStringEncodingUTF16LE => 2,
+        kCFStringEncodingGB_18030_2000 => 4,
+        kCFStringEncodingUTF16
+        | kCFStringEncodingUTF16BE
+        | kCFStringEncodingUTF16LE
+        | kCFStringEncodingEUC_CN
+        | kCFStringEncodingEUC_KR => 2,
         _ => 1,
     };
     length.checked_mul(bytes_per_unit).unwrap_or(kCFNotFound)
@@ -239,6 +253,9 @@ pub fn CFStringConvertEncodingToNSStringEncoding(
     match encoding {
         kCFStringEncodingMacRoman => ns_string::NSMacOSRomanStringEncoding,
         kCFStringEncodingASCII => ns_string::NSASCIIStringEncoding,
+        kCFStringEncodingGB_18030_2000 => ns_string::NSGB18030StringEncoding,
+        kCFStringEncodingEUC_CN => ns_string::NSEUCCNStringEncoding,
+        kCFStringEncodingEUC_KR => ns_string::NSEUCKRStringEncoding,
         kCFStringEncodingUTF8 => ns_string::NSUTF8StringEncoding,
         kCFStringEncodingUTF16 => ns_string::NSUTF16StringEncoding,
         kCFStringEncodingUTF16BE => ns_string::NSUTF16BigEndianStringEncoding,
@@ -254,6 +271,9 @@ fn CFStringConvertNSStringEncodingToEncoding(
     match encoding {
         ns_string::NSMacOSRomanStringEncoding => kCFStringEncodingMacRoman,
         ns_string::NSASCIIStringEncoding => kCFStringEncodingASCII,
+        ns_string::NSGB18030StringEncoding => kCFStringEncodingGB_18030_2000,
+        ns_string::NSEUCCNStringEncoding => kCFStringEncodingEUC_CN,
+        ns_string::NSEUCKRStringEncoding => kCFStringEncodingEUC_KR,
         ns_string::NSUTF8StringEncoding => kCFStringEncodingUTF8,
         ns_string::NSUTF16StringEncoding => kCFStringEncodingUTF16,
         ns_string::NSUTF16BigEndianStringEncoding => kCFStringEncodingUTF16BE,

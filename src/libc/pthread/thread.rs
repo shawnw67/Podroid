@@ -377,6 +377,13 @@ fn pthread_testcancel(_env: &mut Environment) {
 #[allow(non_camel_case_types)]
 type mach_port_t = u32;
 
+pub fn thread_id_for_pthread(env: &mut Environment, thread: pthread_t) -> Option<ThreadId> {
+    State::get(env)
+        .threads
+        .get(&thread)
+        .map(|host_object| host_object.thread_id)
+}
+
 /// Undocumented Darwin function that returns a `mach_port_t`, which in practice
 /// is used by apps as a unique thread ID.
 fn pthread_mach_thread_np(env: &mut Environment, thread: pthread_t) -> mach_port_t {

@@ -238,18 +238,55 @@ pub const CLASSES: ClassExports = objc_classes! {
         // iOS 6 replaced shouldAutorotateToInterfaceOrientation: with
         // shouldAutorotate and supportedInterfaceOrientations, and no longer
         // calls the old method. Use the new ones if the app implements them.
-        let should = if env.objc.object_has_method_named(&env.mem, vc, "supportedInterfaceOrientations") {
-            let should_autorotate: bool = if env.objc.object_has_method_named(&env.mem, vc, "shouldAutorotate") {
-                msg![env; vc shouldAutorotate]
+        let check_orientation = |env: &mut crate::Environment, o: crate::frameworks::uikit::ui_application::UIInterfaceOrientation| -> bool {
+            if env.objc.object_has_method_named(&env.mem, vc, "supportedInterfaceOrientations") {
+                let should_autorotate: bool = if env.objc.object_has_method_named(&env.mem, vc, "shouldAutorotate") {
+                    msg![env; vc shouldAutorotate]
+                } else {
+                    true
+                };
+                let mask: NSUInteger = msg![env; vc supportedInterfaceOrientations];
+                should_autorotate && (mask & (1 << o)) != 0
             } else {
-                true
-            };
-            let mask: NSUInteger = msg![env; vc supportedInterfaceOrientations];
-            should_autorotate && (mask & (1 << orientation)) != 0
-        } else {
-            msg![env; vc shouldAutorotateToInterfaceOrientation:orientation]
+                msg![env; vc shouldAutorotateToInterfaceOrientation:o]
+            }
         };
+        let mut orientation = orientation;
+        let mut should = check_orientation(env, orientation);
         log_dbg!("[{:?} shouldAutorotateToInterfaceOrientation:{:?}] => {:?}", vc, orientation, should);
+        // If Info.plist listed both landscape orientations (with LandscapeLeft
+        // first) but the view controller only accepts the opposite landscape
+        // orientation (e.g. LandscapeRight), switch the device orientation to
+        // match so autorotation still succeeds instead of leaving the view
+        // unrotated and stretched.
+        if !should {
+            let alt = match orientation {
+                UIInterfaceOrientationLandscapeLeft => Some((
+                    UIInterfaceOrientationLandscapeRight,
+                    crate::window::DeviceOrientation::LandscapeLeft,
+                )),
+                UIInterfaceOrientationLandscapeRight => Some((
+                    UIInterfaceOrientationLandscapeLeft,
+                    crate::window::DeviceOrientation::LandscapeRight,
+                )),
+                _ => None,
+            };
+            if let Some((alt_interface, alt_device)) = alt {
+                if check_orientation(env, alt_interface) {
+                    log_dbg!(
+                        "[{:?}] rejected orientation {:?}, switching to supported landscape orientation {:?}",
+                        vc,
+                        orientation,
+                        alt_interface
+                    );
+                    env.on_parent_stack_in_coroutine(|window, _| {
+                        window.rotate_device(alt_device);
+                    });
+                    orientation = alt_interface;
+                    should = true;
+                }
+            }
+        }
         if should {
             log_dbg!("App requested autorotation; applying orientation transform to view {:?}.", view);
             let transform = match orientation {

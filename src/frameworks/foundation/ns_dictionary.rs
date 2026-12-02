@@ -1023,9 +1023,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setObject:(id)object
          forKey:(id)key {
     // TODO: raise NSInvalidArgumentException
-    assert_ne!(object, nil);
-    // TODO: raise NSInvalidArgumentException
-    assert_ne!(key, nil);
+    if object == nil || key == nil {
+        log!(
+            "Warning: [(NSMutableDictionary*){:?} setObject:{:?} forKey:{:?}] ignoring nil argument",
+            this,
+            object,
+            key
+        );
+        return;
+    }
     let mut host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(this));
     host_obj.insert(env, key, object, /* copy_key: */ true);
     *env.objc.borrow_mut(this) = host_obj;
