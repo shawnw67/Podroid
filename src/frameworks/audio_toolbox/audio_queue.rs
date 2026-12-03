@@ -20,7 +20,7 @@ use crate::frameworks::core_audio_types::{
     debug_fourcc, fourcc, kAudioFormatAppleIMA4, kAudioFormatFlagIsBigEndian,
     kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked,
     kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM, kAudioFormatMPEG4AAC,
-    kAudioFormatMPEGLayer3, AudioStreamBasicDescription, AudioTimeStamp,
+    kAudioFormatMPEGLayer3, AudioFormatID, AudioStreamBasicDescription, AudioTimeStamp,
 };
 use crate::frameworks::core_foundation::cf_run_loop::{
     kCFRunLoopCommonModes, CFRunLoopGetMain, CFRunLoopMode, CFRunLoopRef,
@@ -64,6 +64,17 @@ struct OfflineRenderState {
 
 struct AudioQueueHostObject {
     format: AudioStreamBasicDescription,
+    /// Format the app asked for, before any game-specific format fix-up.
+    requested_format_id: AudioFormatID,
+    /// Whether buffers turned out to hold MPEG audio even though the app
+    /// declared something else (C&C Red Alert declares ".mp3" and expects the
+    /// queue to decode it). `None` means the buffers haven't been inspected
+    /// yet.
+    mp3_detected: Option<bool>,
+    /// How many inspected buffers looked like PCM. A queue that starts with
+    /// silence must not be written off as PCM before any music arrives.
+    mp3_probe_failures: u8,
+    mp3_decoder: Option<FrameDecoder>,
     callback_proc: AudioQueueOutputCallback,
     callback_user_data: MutVoidPtr,
     /// Weak reference
@@ -172,6 +183,7 @@ pub fn AudioQueueNewOutput(
     };
 
     let mut format = env.mem.read(in_format);
+    let requested_format_id = format.format_id;
     if env.bundle.bundle_identifier().starts_with("com.ea.candcra")
         && format.format_id == fourcc(b".mp3")
     {
@@ -191,6 +203,10 @@ pub fn AudioQueueNewOutput(
 
     let host_object = AudioQueueHostObject {
         format,
+        requested_format_id,
+        mp3_detected: None,
+        mp3_probe_failures: 0,
+        mp3_decoder: None,
         callback_proc: in_callback_proc,
         callback_user_data: in_user_data,
         run_loop: in_callback_run_loop,
@@ -780,6 +796,57 @@ pub fn decode_buffer(
     }
 }
 
+/// Decodes every MPEG audio frame found in `raw` with a stateful decoder,
+/// returning interleaved 16-bit PCM. Returns `None` unless at least two valid,
+/// contiguous-enough frames are found: a PCM buffer that happens to contain
+/// 0xFF 0xEx bytes must not be mistaken for MPEG audio.
+fn try_decode_mp3_buffer(
+    raw: &[u8],
+    decoder: &mut Option<FrameDecoder>,
+) -> Option<(ALenum, ALsizei, Vec<u8>)> {
+    let mut frames = Vec::new();
+    let mut pos = 0;
+    while pos + 4 <= raw.len() {
+        if let Some(header) = parse_mp3_frame_header(&raw[pos..]) {
+            let end = pos + header.frame_len;
+            if header.frame_len >= 4 && end <= raw.len() {
+                frames.push((pos, end));
+                pos = end;
+                continue;
+            }
+        }
+        pos += 1;
+    }
+    if frames.len() < 2 {
+        return None;
+    }
+    if decoder.is_none() {
+        *decoder = FrameDecoder::new_mp3();
+    }
+    let decoder = decoder.as_mut()?;
+    let mut pcm = Vec::new();
+    let mut rate = 0u32;
+    let mut channels = 0u32;
+    for (start, end) in frames {
+        if let Some((frame_pcm, frame_rate, frame_channels)) =
+            decoder.decode_frame(&raw[start..end])
+        {
+            rate = frame_rate;
+            channels = frame_channels;
+            pcm.extend_from_slice(frame_pcm);
+        }
+    }
+    if pcm.is_empty() {
+        return None;
+    }
+    let al_format = if channels == 1 {
+        al::AL_FORMAT_MONO16
+    } else {
+        al::AL_FORMAT_STEREO16
+    };
+    Some((al_format, rate as ALsizei, pcm))
+}
+
 fn signed_pcm32_to_i16(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len() / 2);
     for &sample in input.as_chunks::<4>().0 {
@@ -996,12 +1063,57 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<(), 
             al_buffer
         });
 
-        let (al_format, al_frequency, data) = decode_buffer(
-            &env.mem,
-            &host_object.format,
-            next_buffer.audio_data.cast(),
-            next_buffer.audio_data_byte_size,
-        );
+        let is_mp3_like = (host_object.requested_format_id == fourcc(b".mp3")
+            || host_object.requested_format_id == kAudioFormatMPEGLayer3)
+            && host_object.mp3_detected != Some(false);
+        let decoded_mp3 = if is_mp3_like {
+            let raw = env.mem.bytes_at(
+                next_buffer.audio_data.cast(),
+                next_buffer.audio_data_byte_size,
+            );
+            let decoded = try_decode_mp3_buffer(raw, &mut host_object.mp3_decoder);
+            if decoded.is_some() {
+                if host_object.mp3_detected != Some(true) {
+                    log!(
+                        "AudioQueue {:?}: decoding MPEG audio, despite the app declaring {}",
+                        in_aq,
+                        debug_fourcc(host_object.requested_format_id)
+                    );
+                }
+                host_object.mp3_detected = Some(true);
+                host_object.mp3_probe_failures = 0;
+            } else if host_object.mp3_detected.is_none() {
+                host_object.mp3_probe_failures = host_object.mp3_probe_failures.saturating_add(1);
+                if host_object.mp3_probe_failures >= 8 {
+                    host_object.mp3_detected = Some(false);
+                    log!(
+                        "AudioQueue {:?}: buffers are not MPEG audio despite the app declaring {}; treating them as PCM",
+                        in_aq,
+                        debug_fourcc(host_object.requested_format_id)
+                    );
+                }
+            }
+            decoded
+        } else {
+            None
+        };
+
+        let (al_format, al_frequency, data) = match decoded_mp3 {
+            Some(decoded) => decoded,
+            // A queue we already know carries MPEG audio sometimes gets a
+            // buffer with no complete frame in it. Play a moment of silence
+            // rather than interpreting compressed bytes as PCM, which would
+            // come out as a burst of noise.
+            None if host_object.mp3_detected == Some(true) => {
+                (al::AL_FORMAT_STEREO16, 44100, vec![0u8; 1024])
+            }
+            None => decode_buffer(
+                &env.mem,
+                &host_object.format,
+                next_buffer.audio_data.cast(),
+                next_buffer.audio_data_byte_size,
+            ),
+        };
         unsafe {
             context.BufferData(
                 next_al_buffer,

@@ -101,14 +101,48 @@ impl AudioFile {
         path: P,
         fs: &Fs,
     ) -> Result<Self, AudioFileOpenError> {
+        Self::open_for_reading_impl(path, fs, false)
+    }
+
+    /// Like `open_for_reading`, but MPEG audio keeps its compressed frames
+    /// instead of being decoded to PCM.
+    ///
+    /// Real Audio File Services serves compressed packets for compressed
+    /// files, and apps that stream those packets into an `AudioQueue` (which
+    /// decodes them on the device) depend on that: they size their reads by
+    /// packets, so handing them PCM "packets" of one frame each makes their
+    /// buffers and playback accounting collapse. Only apps known to need the
+    /// raw frames should use this, because most of our guests still expect
+    /// decoded PCM from `AudioFileReadBytes`/`AudioFileReadPackets`.
+    pub fn open_for_reading_with_compressed_mp3<P: AsRef<GuestPath>>(
+        path: P,
+        fs: &Fs,
+    ) -> Result<Self, AudioFileOpenError> {
+        Self::open_for_reading_impl(path, fs, true)
+    }
+
+    fn open_for_reading_impl<P: AsRef<GuestPath>>(
+        path: P,
+        fs: &Fs,
+        compressed_mp3: bool,
+    ) -> Result<Self, AudioFileOpenError> {
         // TODO: it would be better not to load the whole file at once
         let Ok(bytes) = fs.read(path.as_ref()) else {
             // TODO: Handle other FS related errors?
             return Err(AudioFileOpenError::FileReadError);
         };
 
-        if let Ok(bytes) = Self::read_from_vec(bytes) {
-            Ok(bytes)
+        let bytes = if compressed_mp3 {
+            match Self::read_mp3_packets_from_vec(bytes) {
+                Ok(file) => return Ok(file),
+                Err(bytes) => bytes,
+            }
+        } else {
+            bytes
+        };
+
+        if let Ok(audio_file) = Self::read_from_vec(bytes) {
+            Ok(audio_file)
         } else {
             log!(
                 "Could not decode audio file at path {:?}, likely an unimplemented file format.",

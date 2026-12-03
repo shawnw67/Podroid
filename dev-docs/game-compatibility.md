@@ -336,10 +336,41 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 - 验证：`cargo build`、`cargo test --lib`（327 passed / 1 ignored）、
   `format.sh --check`、`lint.sh` 均通过。真机验证待反馈用户。
 
+### 2026-12-03 RA-003（背景音乐变电流声：AudioFile 交回压缩帧，AudioQueue 解码）
+
+- 反馈：红警 iPad 版与 iPhone 版背景音乐变成电流声（用户邮件反馈，没有
+  日志，反馈机不在手上）。
+- 复现（macOS 本地跑 `Red Alert.app`，主菜单会自动播 BGM）：把
+  `AudioQueueEnqueueBuffer` 的入队字节按顺序 dump 出来，44.1 kHz 立体声
+  下持续满电平、频谱接近平坦，确实是噪声；同时每次入队只有 256 字节。
+- 根因：游戏用 `AudioFileOpenURL` 打开 `audio/Music/*.mp3`，再按 **64 个
+  包** 为单位调 `AudioFileReadPacketData`，把读到的数据直接塞进
+  `AudioQueueNewOutput`（ASBD 里格式硬编码成 `.mp3`）。真机 Audio File
+  Services 对压缩文件返回的是压缩包，AudioQueue 负责解码；PomeHLE 的
+  `AudioFile::open_for_reading` 会先解码成 PCM，于是“一个包”变成 4 字节
+  PCM，64 包 = 256 字节，游戏按 64×1152 帧做缓冲和进度记账，立刻错乱，
+  送进队列的就是垃圾。
+- 修复（两处）：
+  1. `AudioFileOpenURL` 对 `com.ea.candcra` 走新增的
+     `open_for_reading_with_compressed_mp3`，MP3 以压缩帧形式返回（其它
+     游戏仍返回 PCM，避免影响依赖 PCM 的调用方）。
+  2. `AudioQueue` 普通播放路径补上 MPEG 解码：`requested_format_id` 为
+     `.mp3`/`mp3 ` 时用 `parse_mp3_frame_header` 扫描整帧、`FrameDecoder`
+     逐帧解码后交给 OpenAL；只有连续 8 个缓冲区都不像 MPEG 才退回 PCM，
+     避免 PCM 数据里偶然出现的 `0xFF 0xEx` 被误判。
+- 验证：本地跑红警主菜单，日志出现 `decoding MPEG audio`，dump 出的
+  解码结果与 `HellMarch1.mp3`（afconvert 解码）在偏移 43008 样本处相关
+  系数 0.76，确认是原曲而不是噪声。解码输出的采样率取自 MPEG 帧头，
+  因此 RA-002 记录的 48 kHz 曲目也会按原速播放。`cargo build`、`cargo test --lib`、
+  `format.sh --check`、`lint.sh` 均通过；真机听感待下个版本由反馈用户
+  确认（只能在邮件里让对方等版本）。
+
 ### 待验证
 
 - Inotia 2 默认名字确认后是否还能继续进入游戏（INOTIA2-004）。
 - Inotia 2 角色命名：输入、退格、确认后名字带进游戏（INOTIA2-003）。
+- 红警 iPad/iPhone 版背景音乐是否恢复，含 48 kHz 的
+  `JapanCombat2Triumphal.mp3`（RA-003）。
 - 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。
 - 各游戏 L3 关卡存档可恢复（本次重启测试已清过应用数据）。
 - 前台视频 `MC4 调试记录.mov`。

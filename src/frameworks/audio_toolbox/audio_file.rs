@@ -586,7 +586,19 @@ pub fn AudioFileOpenURL(
     }
 
     let path = to_rust_path(env, in_file_ref);
-    let host_object = match audio::AudioFile::open_for_reading(path.clone(), &env.fs) {
+    // C&C Red Alert streams MP3 frames straight from an `AudioFile` into an
+    // `AudioQueue`, exactly like on a real device, so it needs the compressed
+    // packets: it reads in units of packets and its playback bookkeeping
+    // assumes each packet is a whole MPEG frame. Serving it PCM "packets" of
+    // one frame each reduced every read to 256 bytes and its music came out
+    // as noise. Keep decoded PCM for everything else, since most guests rely
+    // on that.
+    let opened = if env.bundle.bundle_identifier().starts_with("com.ea.candcra") {
+        audio::AudioFile::open_for_reading_with_compressed_mp3(path.clone(), &env.fs)
+    } else {
+        audio::AudioFile::open_for_reading(path.clone(), &env.fs)
+    };
+    let host_object = match opened {
         Ok(audio_file) => AudioFileHostObject::Real(audio_file),
         Err(error) => {
             log!(
