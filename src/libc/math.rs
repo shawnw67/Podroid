@@ -1860,7 +1860,7 @@ pub const FUNCTIONS: FunctionExports = &[
 /// the Open Group `fenv.h` reference
 /// <https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/fenv.h.html>.
 ///
-/// touchHLE exposes an 8-byte ARMv7 `fenv_t` containing `__fpscr` and a
+/// PomeHLE exposes an 8-byte ARMv7 `fenv_t` containing `__fpscr` and a
 /// reserved word. The zero-filled `FE_DFL_ENV` therefore selects the default
 /// FPSCR environment with round-to-nearest and all exception flags clear.
 pub const CONSTANTS: ConstantExports = &[(

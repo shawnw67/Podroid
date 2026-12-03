@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# One-time setup for signing touchHLE UF Android builds with a fixed key, so
+# One-time setup for signing PomeHLE Android builds with a fixed key, so
 # new APKs can be installed over old ones.
 #
 # 1. Creates a keystore outside the repository (you choose the password).
@@ -13,9 +13,9 @@ set -e
 #
 # Usage: dev-scripts/setup-android-signing.sh [owner/repo]
 
-REPO="${1:-shawnw67/Podroid}"
-KEYSTORE_DIR="$HOME/Documents/touchHLE-signing"
-KEYSTORE="$KEYSTORE_DIR/Podroid_UF.keystore"
+REPO="${1:-shawnw67/PomeHLE}"
+KEYSTORE_DIR="$HOME/Documents/PomeHLE-signing"
+KEYSTORE="$KEYSTORE_DIR/PomeHLE_UF.keystore"
 KEYTOOL="${KEYTOOL:-/opt/homebrew/opt/openjdk@17/bin/keytool}"
 
 if [ -e "$KEYSTORE" ]; then
@@ -25,17 +25,17 @@ else
     echo "Creating $KEYSTORE"
     echo "Choose a password (at least 6 characters) when asked, and remember it."
     "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 \
-        -alias touchhle-uf -keyalg RSA -keysize 4096 -validity 36500 \
-        -dname "CN=touchHLE UF"
+        -alias pomehle -keyalg RSA -keysize 4096 -validity 36500 \
+        -dname "CN=PomeHLE"
 fi
 
 echo
 echo "Uploading the keystore to the secrets of $REPO ..."
-base64 -i "$KEYSTORE" | gh secret set TOUCHHLE_KEYSTORE_BASE64 -R "$REPO"
+base64 -i "$KEYSTORE" | gh secret set POMEHLE_KEYSTORE_BASE64 -R "$REPO"
 
 echo
 echo "Now paste the keystore password (input is hidden):"
-gh secret set TOUCHHLE_KEYSTORE_PASSWORD -R "$REPO"
+gh secret set POMEHLE_KEYSTORE_PASSWORD -R "$REPO"
 
 echo
 gh secret list -R "$REPO"

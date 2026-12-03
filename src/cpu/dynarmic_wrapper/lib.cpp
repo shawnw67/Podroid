@@ -11,22 +11,22 @@
 #include "dynarmic/interface/A32/coprocessor.h"
 #include "dynarmic/interface/exclusive_monitor.h"
 
-namespace Podroid::cpu {
+namespace PomeHLE::cpu {
 
 using VAddr = std::uint32_t;
 
 // Types and functions defined in Rust
 extern "C" {
-struct Podroid_Mem;
-std::uint8_t Podroid_cpu_read_u8(Podroid_Mem *mem, VAddr addr, bool *error);
-std::uint16_t Podroid_cpu_read_u16(Podroid_Mem *mem, VAddr addr, bool *error);
-std::uint32_t Podroid_cpu_read_u32(Podroid_Mem *mem, VAddr addr, bool *error);
-std::uint64_t Podroid_cpu_read_u64(Podroid_Mem *mem, VAddr addr, bool *error);
-bool Podroid_cpu_write_u8(Podroid_Mem *mem, VAddr addr, std::uint8_t value);
-bool Podroid_cpu_write_u16(Podroid_Mem *mem, VAddr addr, std::uint16_t value);
-bool Podroid_cpu_write_u32(Podroid_Mem *mem, VAddr addr, std::uint32_t value);
-bool Podroid_cpu_write_u64(Podroid_Mem *mem, VAddr addr, std::uint64_t value);
-struct Podroid_DynarmicContext {
+struct PomeHLE_Mem;
+std::uint8_t PomeHLE_cpu_read_u8(PomeHLE_Mem *mem, VAddr addr, bool *error);
+std::uint16_t PomeHLE_cpu_read_u16(PomeHLE_Mem *mem, VAddr addr, bool *error);
+std::uint32_t PomeHLE_cpu_read_u32(PomeHLE_Mem *mem, VAddr addr, bool *error);
+std::uint64_t PomeHLE_cpu_read_u64(PomeHLE_Mem *mem, VAddr addr, bool *error);
+bool PomeHLE_cpu_write_u8(PomeHLE_Mem *mem, VAddr addr, std::uint8_t value);
+bool PomeHLE_cpu_write_u16(PomeHLE_Mem *mem, VAddr addr, std::uint16_t value);
+bool PomeHLE_cpu_write_u32(PomeHLE_Mem *mem, VAddr addr, std::uint32_t value);
+bool PomeHLE_cpu_write_u64(PomeHLE_Mem *mem, VAddr addr, std::uint64_t value);
+struct PomeHLE_DynarmicContext {
   std::array<std::uint32_t, 16> regs;
   std::array<std::uint32_t, 64> extregs;
   std::uint32_t cpsr;
@@ -41,14 +41,14 @@ const auto HaltReasonBreakpoint = Dynarmic::HaltReason::UserDefined3;
 class Environment final : public Dynarmic::A32::UserCallbacks {
 public:
   Dynarmic::A32::Jit *cpu = nullptr;
-  Podroid_Mem *mem = nullptr;
+  PomeHLE_Mem *mem = nullptr;
   std::uint64_t ticks_remaining;
   uint32_t halting_svc;
 
 private:
   std::uint8_t MemoryRead8(VAddr vaddr) override {
     bool error;
-    auto value = Podroid_cpu_read_u8(mem, vaddr, &error);
+    auto value = PomeHLE_cpu_read_u8(mem, vaddr, &error);
     if (error) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
@@ -56,7 +56,7 @@ private:
   }
   std::uint16_t MemoryRead16(VAddr vaddr) override {
     bool error;
-    auto value = Podroid_cpu_read_u16(mem, vaddr, &error);
+    auto value = PomeHLE_cpu_read_u16(mem, vaddr, &error);
     if (error) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
@@ -64,7 +64,7 @@ private:
   }
   std::uint32_t MemoryRead32(VAddr vaddr) override {
     bool error;
-    auto value = Podroid_cpu_read_u32(mem, vaddr, &error);
+    auto value = PomeHLE_cpu_read_u32(mem, vaddr, &error);
     if (error) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
@@ -72,7 +72,7 @@ private:
   }
   std::uint64_t MemoryRead64(VAddr vaddr) override {
     bool error;
-    auto value = Podroid_cpu_read_u64(mem, vaddr, &error);
+    auto value = PomeHLE_cpu_read_u64(mem, vaddr, &error);
     if (error) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
@@ -81,7 +81,7 @@ private:
 
   std::optional<std::uint32_t> MemoryReadCode(VAddr vaddr) override {
     bool error;
-    auto value = Podroid_cpu_read_u32(mem, vaddr, &error);
+    auto value = PomeHLE_cpu_read_u32(mem, vaddr, &error);
     if (error) {
       return std::nullopt;
     } else {
@@ -90,22 +90,22 @@ private:
   }
 
   void MemoryWrite8(VAddr vaddr, std::uint8_t value) override {
-    if (Podroid_cpu_write_u8(mem, vaddr, value)) {
+    if (PomeHLE_cpu_write_u8(mem, vaddr, value)) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
   }
   void MemoryWrite16(VAddr vaddr, std::uint16_t value) override {
-    if (Podroid_cpu_write_u16(mem, vaddr, value)) {
+    if (PomeHLE_cpu_write_u16(mem, vaddr, value)) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
   }
   void MemoryWrite32(VAddr vaddr, std::uint32_t value) override {
-    if (Podroid_cpu_write_u32(mem, vaddr, value)) {
+    if (PomeHLE_cpu_write_u32(mem, vaddr, value)) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
   }
   void MemoryWrite64(VAddr vaddr, std::uint64_t value) override {
-    if (Podroid_cpu_write_u64(mem, vaddr, value)) {
+    if (PomeHLE_cpu_write_u64(mem, vaddr, value)) {
       cpu->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
     }
   }
@@ -301,8 +301,8 @@ public:
 
   void set_thread_id(std::uint32_t thread_id) { cp15->thread_id = thread_id; }
 
-  void swap_context(Podroid_DynarmicContext *context) {
-    Podroid_DynarmicContext tmp = {cpu->Regs(), cpu->ExtRegs(), cpu->Cpsr(),
+  void swap_context(PomeHLE_DynarmicContext *context) {
+    PomeHLE_DynarmicContext tmp = {cpu->Regs(), cpu->ExtRegs(), cpu->Cpsr(),
                                    cpu->Fpscr()};
     cpu->Regs() = context->regs;
     cpu->ExtRegs() = context->extregs;
@@ -311,7 +311,7 @@ public:
     *context = tmp;
   }
 
-  std::int32_t run_or_step(Podroid_Mem *mem, std::uint64_t *ticks) {
+  std::int32_t run_or_step(PomeHLE_Mem *mem, std::uint64_t *ticks) {
     env.mem = mem;
     Dynarmic::HaltReason hr;
     if (ticks) {
@@ -345,59 +345,59 @@ public:
 
 extern "C" {
 
-DynarmicWrapper *Podroid_DynarmicWrapper_new(void *direct_memory_access_ptr,
+DynarmicWrapper *PomeHLE_DynarmicWrapper_new(void *direct_memory_access_ptr,
                                              size_t null_page_count,
                                              size_t processor_id,
                                              bool fastmem) {
   return new DynarmicWrapper(direct_memory_access_ptr, null_page_count,
                              processor_id, fastmem);
 }
-void Podroid_DynarmicWrapper_delete(DynarmicWrapper *cpu) { delete cpu; }
+void PomeHLE_DynarmicWrapper_delete(DynarmicWrapper *cpu) { delete cpu; }
 
 const std::uint32_t *
-Podroid_DynarmicWrapper_regs_const(const DynarmicWrapper *cpu) {
+PomeHLE_DynarmicWrapper_regs_const(const DynarmicWrapper *cpu) {
   return cpu->regs();
 }
-std::uint32_t *Podroid_DynarmicWrapper_regs_mut(DynarmicWrapper *cpu) {
+std::uint32_t *PomeHLE_DynarmicWrapper_regs_mut(DynarmicWrapper *cpu) {
   return cpu->regs();
 }
 
-std::uint32_t Podroid_DynarmicWrapper_cpsr(const DynarmicWrapper *cpu) {
+std::uint32_t PomeHLE_DynarmicWrapper_cpsr(const DynarmicWrapper *cpu) {
   return cpu->cpsr();
 }
-void Podroid_DynarmicWrapper_set_cpsr(DynarmicWrapper *cpu,
+void PomeHLE_DynarmicWrapper_set_cpsr(DynarmicWrapper *cpu,
                                       std::uint32_t cpsr) {
   cpu->set_cpsr(cpsr);
 }
-std::uint32_t Podroid_DynarmicWrapper_fpscr(const DynarmicWrapper *cpu) {
+std::uint32_t PomeHLE_DynarmicWrapper_fpscr(const DynarmicWrapper *cpu) {
   return cpu->fpscr();
 }
-void Podroid_DynarmicWrapper_set_fpscr(DynarmicWrapper *cpu,
+void PomeHLE_DynarmicWrapper_set_fpscr(DynarmicWrapper *cpu,
                                        std::uint32_t fpscr) {
   cpu->set_fpscr(fpscr);
 }
 
-void Podroid_DynarmicWrapper_swap_context(DynarmicWrapper *cpu,
-                                          Podroid_DynarmicContext *context) {
+void PomeHLE_DynarmicWrapper_swap_context(DynarmicWrapper *cpu,
+                                          PomeHLE_DynarmicContext *context) {
   cpu->swap_context(context);
 }
 
-void Podroid_DynarmicWrapper_set_thread_id(DynarmicWrapper *cpu,
+void PomeHLE_DynarmicWrapper_set_thread_id(DynarmicWrapper *cpu,
                                            std::uint32_t thread_id) {
   cpu->set_thread_id(thread_id);
 }
 
-void Podroid_DynarmicWrapper_invalidate_cache_range(DynarmicWrapper *cpu,
+void PomeHLE_DynarmicWrapper_invalidate_cache_range(DynarmicWrapper *cpu,
                                                     VAddr start,
                                                     std::uint32_t size) {
   cpu->invalidate_cache_range(start, size);
 }
 
-std::int32_t Podroid_DynarmicWrapper_run_or_step(DynarmicWrapper *cpu,
-                                                 Podroid_Mem *mem,
+std::int32_t PomeHLE_DynarmicWrapper_run_or_step(DynarmicWrapper *cpu,
+                                                 PomeHLE_Mem *mem,
                                                  std::uint64_t *ticks) {
   return cpu->run_or_step(mem, ticks);
 }
 }
 
-} // namespace Podroid::cpu
+} // namespace PomeHLE::cpu

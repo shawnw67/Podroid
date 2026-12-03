@@ -42,7 +42,7 @@ pub type CGFontPostScriptFormat = i32;
 /// Create a CGFont (+1) backed by `font`, like [CGFontCreateWithDataProvider].
 pub fn cg_font_with_font(env: &mut Environment, font: Font) -> CGFontRef {
     let host_obj = Box::new(CGFontHostObject { font });
-    let class = env.objc.get_known_class("_Podroid_CGFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGFont", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
 }
 
@@ -122,7 +122,7 @@ pub fn is_data_provider_font(env: &mut Environment, font: CGFontRef) -> bool {
     if font.is_null() {
         return false;
     }
-    let class = env.objc.get_known_class("_Podroid_CGFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGFont", &mut env.mem);
     let obj_class = ObjC::read_isa(font, &env.mem);
     obj_class == class || env.objc.class_is_subclass_of(obj_class, class)
 }
@@ -136,7 +136,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_CGFont: NSObject
+@implementation _PomeHLE_CGFont: NSObject
 @end
 
 };
@@ -150,7 +150,7 @@ fn CGFontCreateWithDataProvider(env: &mut Environment, provider: CGDataProviderR
 /// Create a new (retained) `CGFont` wrapping a host font.
 pub(crate) fn from_font(env: &mut Environment, font: Font) -> CGFontRef {
     let host_obj = Box::new(CGFontHostObject { font });
-    let class = env.objc.get_known_class("_Podroid_CGFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGFont", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
 }
 
@@ -498,7 +498,7 @@ pub fn CGFontCreateWithFontName(env: &mut Environment, name: CFStringRef) -> CGF
         );
         return Ptr::null();
     }
-    // CGFont is not toll-free bridged to UIFont in touchHLE. Returning the
+    // CGFont is not toll-free bridged to UIFont in PomeHLE. Returning the
     // UIFont here makes CGFontCopyTableForTag and CGFontGetGlyphsForUnichars
     // treat a valid font as an unsupported foreign object, so apps that build
     // their own cmap from the 'cmap' table receive no mapping data. Wrap the
@@ -606,7 +606,7 @@ fn CGFontGetStemV(env: &mut Environment, font: CGFontRef) -> f32 {
 ///
 /// Returns the Core Foundation type identifier for CGFont objects.
 fn CGFontGetTypeID(env: &mut Environment) -> u32 {
-    let class = env.objc.get_known_class("_Podroid_CGFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGFont", &mut env.mem);
     class.to_bits()
 }
 

@@ -6,7 +6,7 @@
 //! Host shim for `libxml2.2.dylib`.
 //!
 //! Every entry point dispatches to the real, vendored libxml2 (built in
-//! `vendor/libxml2`) via the [`Podroid_libxml2_wrapper`] crate.  The guest
+//! `vendor/libxml2`) via the [`PomeHLE_libxml2_wrapper`] crate.  The guest
 //! never sees a host pointer directly: most libxml2 object pointers are
 //! exchanged with the guest as opaque 32-bit handles, while every returned
 //! `xmlChar *` is copied into freshly-allocated guest memory. `xmlNode *` trees
@@ -30,7 +30,7 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::ptr;
 use std::sync::Mutex;
-use Podroid_libxml2_wrapper as xml;
+use PomeHLE_libxml2_wrapper as xml;
 
 pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     path: "/usr/lib/libxml2.2.dylib",

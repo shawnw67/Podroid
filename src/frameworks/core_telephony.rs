@@ -127,6 +127,6 @@ struct CTTelephonyNetworkInfoHostObject {
     /// Block passed to `subscriberCellularProviderDidUpdateNotifier` —
     /// retained so apps can install a block and have the info object hang on
     /// to it. We never actually fire it (there's no carrier change to
-    /// observe in touchHLE), but the property must round-trip via KVC.
+    /// observe in PomeHLE), but the property must round-trip via KVC.
     update_notifier_block: id,
 }

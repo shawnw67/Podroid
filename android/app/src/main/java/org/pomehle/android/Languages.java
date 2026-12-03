@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.content.Context;
 import android.content.res.Configuration;
@@ -12,7 +12,7 @@ import android.os.LocaleList;
 import java.util.Locale;
 
 /**
- * The language of touchHLE's own Android UI (the launcher, its dialogs and
+ * The language of PomeHLE's own Android UI (the launcher, its dialogs and
  * notifications). It follows the system unless one is picked in the
  * launcher's settings. Each activity and service applies it with
  * {@link #wrap} in attachBaseContext().
@@ -88,7 +88,7 @@ final class Languages {
      * The chosen language with the system's region, which games get as the
      * current locale's country (e.g. for dates or which server to use).
      *
-     * touchHLE tells Simplified and Traditional Chinese apart by the region
+     * PomeHLE tells Simplified and Traditional Chinese apart by the region
      * (see src/window.rs), so they get a region that matches if the system's
      * doesn't.
      */

@@ -39,14 +39,14 @@ impl HostObject for MultiValue {}
 
 pub const CLASSES: ClassExports = objc_classes! {
     (env, this, _cmd);
-    @implementation _Podroid_ABAddressBook: NSObject
+    @implementation _PomeHLE_ABAddressBook: NSObject
     - (())dealloc {
         let records = std::mem::take(&mut env.objc.borrow_mut::<AddressBook>(this).records);
         for record in records { release(env, record); }
         env.objc.dealloc_object(this, &mut env.mem)
     }
     @end
-    @implementation _Podroid_ABRecord: NSObject
+    @implementation _PomeHLE_ABRecord: NSObject
     - (())dealloc {
         let values = std::mem::take(&mut env.objc.borrow_mut::<Record>(this).values);
         for value in values.into_values() { release(env, value); }
@@ -55,7 +55,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         env.objc.dealloc_object(this, &mut env.mem)
     }
     @end
-    @implementation _Podroid_ABMultiValue: NSObject
+    @implementation _PomeHLE_ABMultiValue: NSObject
     - (())dealloc {
         let entries = std::mem::take(&mut env.objc.borrow_mut::<MultiValue>(this).entries);
         for (value, label, _) in entries { release(env, value); if !label.is_null() { release(env, label); } }
@@ -66,12 +66,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 fn new_book(env: &mut Environment) -> id {
     let class = env
         .objc
-        .get_known_class("_Podroid_ABAddressBook", &mut env.mem);
+        .get_known_class("_PomeHLE_ABAddressBook", &mut env.mem);
     env.objc
         .alloc_object(class, Box::<AddressBook>::default(), &mut env.mem)
 }
 fn new_record(env: &mut Environment, kind: u32) -> id {
-    let class = env.objc.get_known_class("_Podroid_ABRecord", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_ABRecord", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(Record {
@@ -721,7 +721,7 @@ pub const CONSTANTS: ConstantExports = &[
 fn ABMultiValueCreateMutable(env: &mut Environment, _property_type: i32) -> id {
     let class = env
         .objc
-        .get_known_class("_Podroid_ABMultiValue", &mut env.mem);
+        .get_known_class("_PomeHLE_ABMultiValue", &mut env.mem);
     env.objc
         .alloc_object(class, Box::<MultiValue>::default(), &mut env.mem)
 }

@@ -76,7 +76,7 @@ fn uuid_unparse_lower(env: &mut Environment, input: ConstPtr<u8>, out: MutPtr<u8
     unparse(env, input, out, false);
 }
 /// `void uuid_generate_time(uuid_t out)` — RFC 4122 version-1 UUID
-/// (timestamp + MAC). touchHLE has no MAC address, so we fall back to
+/// (timestamp + MAC). PomeHLE has no MAC address, so we fall back to
 /// the random implementation. The output is still a syntactically
 /// valid UUID with the version-4 bits set.
 fn uuid_generate_time(env: &mut Environment, out: MutPtr<u8>) {

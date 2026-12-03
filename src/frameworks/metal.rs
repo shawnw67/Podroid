@@ -350,7 +350,7 @@ const CLASSES: ClassExports = objc_classes! {
             .borrow::<SamplerDescriptorHostObject>(descriptor)
             .settings
     };
-    let state = msg_class![env; TouchHLEMTLSamplerState new];
+    let state = msg_class![env; PomeHLEMTLSamplerState new];
     let host = env.objc.borrow_mut::<SamplerStateHostObject>(state);
     host.device = this;
     host.settings = settings;
@@ -425,7 +425,7 @@ const CLASSES: ClassExports = objc_classes! {
 - (())setReductionMode:(NSUInteger)mode { env.objc.borrow_mut::<SamplerDescriptorHostObject>(this).settings.reduction_mode = mode }
 @end
 
-@implementation TouchHLEMTLSamplerState: NSObject
+@implementation PomeHLEMTLSamplerState: NSObject
 + (id)allocWithZone:(NSZonePtr)_zone {
     env.objc.alloc_object(this, Box::new(SamplerStateHostObject::default()), &mut env.mem)
 }
@@ -704,7 +704,7 @@ const CLASSES: ClassExports = objc_classes! {
 
 };
 
-/// Returns nil, as on the Metal-less devices touchHLE emulates (iPhone 4S and
+/// Returns nil, as on the Metal-less devices PomeHLE emulates (iPhone 4S and
 /// older). This layer can't execute command buffers, so handing out a device
 /// made engines that check for Metal first, like Unity 5.6 (Granny), pick it
 /// and render nothing, instead of falling back to OpenGL ES.

@@ -240,10 +240,10 @@ fn responds_to(env: &mut crate::Environment, target: id, selector_name: &str) ->
 fn schedule_task_poll(env: &mut crate::Environment, task: id, delay: f64) {
     let selector = env
         .objc
-        .lookup_selector("_Podroid_pollNetwork")
+        .lookup_selector("_PomeHLE_pollNetwork")
         .unwrap_or_else(|| {
             env.objc
-                .register_host_selector("_Podroid_pollNetwork".to_string(), &mut env.mem)
+                .register_host_selector("_PomeHLE_pollNetwork".to_string(), &mut env.mem)
         });
     () = msg![env; task performSelector:selector withObject:nil afterDelay:delay];
 }
@@ -258,7 +258,7 @@ fn save_download_to_temporary_file(
 
     let unique = NEXT_DOWNLOAD_FILE.fetch_add(1, Ordering::Relaxed);
     let path = env.fs.home_directory().join(format!(
-        "tmp/touchHLE_download_{}_{}_{}.tmp",
+        "tmp/PomeHLE_download_{}_{}_{}.tmp",
         std::process::id(),
         task_identifier,
         unique
@@ -406,7 +406,7 @@ fn start_task_network(env: &mut crate::Environment, task: id) {
                 if length > 64 * 1024 * 1024 {
                     Err(url_loading::HttpError {
                         code: -1103,
-                        description: "The upload body exceeds touchHLE's 64 MiB safety limit."
+                        description: "The upload body exceeds PomeHLE's 64 MiB safety limit."
                             .to_string(),
                     })
                 } else if length == 0 {
@@ -698,7 +698,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())getTasksWithCompletionHandler:(id)handler {
-    // touchHLE runs every task to completion on the guest run loop and does
+    // PomeHLE runs every task to completion on the guest run loop and does
     // not keep a registry of finished tasks, so the truthful answer is three
     // empty arrays. Networking libraries (Appodeal among them) call this on
     // startup to observe existing work; leaving the selector unimplemented
@@ -869,15 +869,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     drop(receiver);
     let selector = env
         .objc
-        .lookup_selector("_Podroid_completeCancellation")
+        .lookup_selector("_PomeHLE_completeCancellation")
         .unwrap_or_else(|| {
             env.objc
-                .register_host_selector("_Podroid_completeCancellation".to_string(), &mut env.mem)
+                .register_host_selector("_PomeHLE_completeCancellation".to_string(), &mut env.mem)
         });
     () = msg![env; this performSelector:selector withObject:nil afterDelay:0.0_f64];
 }
 
-- (())_Podroid_completeCancellation {
+- (())_PomeHLE_completeCancellation {
     if env.objc.borrow::<NSURLSessionTaskHostObject>(this).state
         != NS_URL_SESSION_TASK_STATE_CANCELING
     {
@@ -893,7 +893,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     );
 }
 
-- (())_Podroid_pollNetwork {
+- (())_PomeHLE_pollNetwork {
     let poll = {
         let host = env.objc.borrow::<NSURLSessionTaskHostObject>(this);
         if host.state != NS_URL_SESSION_TASK_STATE_RUNNING {

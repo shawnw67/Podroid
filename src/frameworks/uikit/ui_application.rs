@@ -515,7 +515,7 @@ pub(super) fn UIApplicationMain(
 }
 
 /// Tell the app it's about to quit and then exit.
-/// Tell the app it's about to be paused (e.g. touchHLE going into the
+/// Tell the app it's about to be paused (e.g. PomeHLE going into the
 /// background). User defaults are saved too, in case the app is later killed
 /// while paused.
 pub(super) fn will_resign_active(env: &mut Environment) {
@@ -538,7 +538,7 @@ pub(super) fn will_resign_active(env: &mut Environment) {
     () = msg![env; center postNotificationName:notif_name object:ui_application userInfo:nil];
 
     // Like iOS 4+ multitasking: apps typically save their state here, which
-    // matters because the OS may kill touchHLE while it's in the background.
+    // matters because the OS may kill PomeHLE while it's in the background.
     if env
         .objc
         .object_has_method_named(&env.mem, delegate, "applicationDidEnterBackground:")
@@ -583,7 +583,7 @@ pub(super) fn exit(env: &mut Environment) {
     // Theft Auto: Vice City's applicationWillTerminate: waits for its
     // rendering thread, which waits for the main thread, and Monster Hunter
     // Portable 2nd G already hangs in applicationWillResignActive:. Don't let
-    // that keep touchHLE open. (On Android, MainActivity does the same.)
+    // that keep PomeHLE open. (On Android, MainActivity does the same.)
     #[cfg(not(target_os = "android"))]
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -602,7 +602,7 @@ pub(super) fn exit(env: &mut Environment) {
         let pool: id = msg_class![env; NSAutoreleasePool new];
 
         // Skip NSUserDefaults code while in the app picker, otherwise we get
-        // a strange error when existing touchHLE due to the fake bundle.
+        // a strange error when existing PomeHLE due to the fake bundle.
         if !env.is_app_picker {
             // Apple's docs (used to) vaguely mention that `synchronize` is
             // invoked on periodic intervals.

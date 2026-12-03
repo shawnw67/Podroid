@@ -659,10 +659,10 @@ impl Options {
             self.fix_texture_min_filter = true;
             // The ES 1.1 backend reads this, as it has no access to the
             // options.
-            std::env::set_var("TOUCHHLE_FIX_TEXTURE_MIN_FILTER", "1");
+            std::env::set_var("POMEHLE_FIX_TEXTURE_MIN_FILTER", "1");
         } else if arg == "--no-fix-texture-min-filter" {
             self.fix_texture_min_filter = false;
-            std::env::set_var("TOUCHHLE_FIX_TEXTURE_MIN_FILTER", "0");
+            std::env::set_var("POMEHLE_FIX_TEXTURE_MIN_FILTER", "0");
         } else if arg == "--reverse-attrib-locations" {
             self.reverse_attrib_locations = true;
         } else if let Some(value) = arg.strip_prefix("--zero-stack-after-guest-to-host-call=") {
@@ -739,7 +739,7 @@ fn parse_dump_options(options: &str) -> Result<DumpingOptions, String> {
             // Dumps linked symbols, classes and selectors for the given app
             dumping_options.linking_info = true;
         } else if opt == "symbols" {
-            // Dumps touchHLE provided symbols and exits
+            // Dumps PomeHLE provided symbols and exits
             dumping_options.symbols = true;
         } else {
             return Err(format!("Unrecognized option {opt} for --dump=..."));

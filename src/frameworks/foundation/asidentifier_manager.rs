@@ -120,7 +120,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // -------------------------------------------------------------------------
 
 - (bool)isAdvertisingTrackingEnabled {
-    // Return false — tracking is always disabled in touchHLE.
+    // Return false — tracking is always disabled in PomeHLE.
     // Apps should respect this and not send advertising data.
     log_dbg!("ASIdentifierManager isAdvertisingTrackingEnabled — returning NO");
     false
@@ -209,7 +209,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // -------------------------------------------------------------------------
 
 + (id)description {
-    let s = "ATTrackingManager (touchHLE stub — always Denied)";
+    let s = "ATTrackingManager (PomeHLE stub — always Denied)";
     let cstr = env.mem.alloc_and_write_cstr(s.as_bytes());
     msg_class![env; NSString stringWithUTF8String:cstr]
 }

@@ -275,7 +275,7 @@ fn set_sdl2_orientation(orientation: DeviceOrientation) {
     );
 }
 
-/// Making a GL context current can fail on Android while touchHLE is going
+/// Making a GL context current can fail on Android while PomeHLE is going
 /// into the background (the surface is destroyed by the OS), so don't panic.
 fn make_current_or_warn(window: &sdl2::video::Window, gl_ctx: &GLContext) {
     if let Err(e) = window.gl_make_current(&gl_ctx.0) {
@@ -323,14 +323,14 @@ pub enum TextInputEvent {
 pub enum Event {
     /// User requested quit.
     Quit,
-    /// OS has informed touchHLE it will soon become inactive.
+    /// OS has informed PomeHLE it will soon become inactive.
     /// (iOS `applicationWillResignActive:`, Android `onPause()`)
     AppWillResignActive,
-    /// OS has informed touchHLE it is active again after
+    /// OS has informed PomeHLE it is active again after
     /// [Event::AppWillResignActive].
     /// (iOS `applicationDidBecomeActive:`, Android `onResume()`)
     AppDidBecomeActive,
-    /// OS has informed touchHLE it will soon terminate.
+    /// OS has informed PomeHLE it will soon terminate.
     /// (iOS `applicationWillTerminate:`, Android `onDestroy()`)
     AppWillTerminate,
     TouchesDown(HashMap<FingerId, Coords>),
@@ -543,7 +543,7 @@ pub struct Window {
     /// Separate queue for extremely high-priority events (e.g. app about to
     /// terminate).
     high_priority_event: Option<Event>,
-    /// Whether the window is minimized, or (on Android) touchHLE is in the
+    /// Whether the window is minimized, or (on Android) PomeHLE is in the
     /// background. Nothing is drawn then, as the surface may be gone.
     minimized: bool,
     /// Set when the window's contents may have been lost or need redrawing
@@ -726,7 +726,7 @@ impl Window {
         snapshots
     }
 
-    /// Returns [true] if touchHLE is running on a device where we should always
+    /// Returns [true] if PomeHLE is running on a device where we should always
     /// display fullscreen, but SDL2 will let us control the orientation, i.e.
     /// Android devices.
     pub fn rotatable_fullscreen() -> bool {
@@ -743,7 +743,7 @@ impl Window {
         )>,
     ) -> Window {
         if env::consts::OS == "android" {
-            // Don't block the event loop while the app is paused (touchHLE
+            // Don't block the event loop while the app is paused (PomeHLE
             // pauses the app itself, see Window::wait_until_active). SDL reads
             // this when the video subsystem is initialized, so it has to be
             // set before that.
@@ -844,9 +844,9 @@ impl Window {
             // made an SDL "fullscreen" window: SDL leaves fullscreen when the
             // window is minimized (when going into the background), and on
             // Android that waits for the UI thread, which at that moment is
-            // waiting for touchHLE to release the OpenGL ES surface. After
+            // waiting for PomeHLE to release the OpenGL ES surface. After
             // half a second both give up, the surface is destroyed while
-            // still in use, and touchHLE crashed on returning. Instead,
+            // still in use, and PomeHLE crashed on returning. Instead,
             // MainActivity hides the system bars itself.
             let window = video_ctx
                 .window(title, width, height)
@@ -1063,7 +1063,7 @@ impl Window {
     }
 
     /// Poll for events from the OS. This needs to be done reasonably often
-    /// (60Hz is probably fine) so that the host OS doesn't consider touchHLE
+    /// (60Hz is probably fine) so that the host OS doesn't consider PomeHLE
     /// to be unresponsive. Note that events are not returned by this function,
     /// since we often need to defer actually handling them.
     ///
@@ -1509,7 +1509,7 @@ impl Window {
                     // For some reason, if we don't pause event polling, we will
                     // never finish handling the event.
                     // TODO: Add a mechanism for re-enabling polling, if at some
-                    // point we support returning touchHLE to the foreground.
+                    // point we support returning PomeHLE to the foreground.
                     self.enable_event_polling = false;
                     continue;
                 }
@@ -1558,8 +1558,8 @@ impl Window {
                 }
                 E::RenderDeviceReset { .. } => {
                     // On Android, SDL sends this if the OpenGL ES context
-                    // couldn't be restored after touchHLE was in the
-                    // background. touchHLE can't recover from that yet, but
+                    // couldn't be restored after PomeHLE was in the
+                    // background. PomeHLE can't recover from that yet, but
                     // logging it makes such problems much easier to diagnose.
                     log!("Warning: the OpenGL ES context was lost (render device reset). Graphics may be broken from now on.");
                     continue;
@@ -1675,7 +1675,7 @@ impl Window {
                     keycode: Some(sdl2::keyboard::Keycode::F12),
                     ..
                 } => {
-                    // Log this so you can tell when touchHLE has received
+                    // Log this so you can tell when PomeHLE has received
                     // the event but it's stuck in the queue.
                     echo!("F12 pressed, EnterDebugger event queued.");
                     Event::EnterDebugger
@@ -1776,8 +1776,8 @@ impl Window {
     /// Pop an event from the queue (in FIFO order, except for high priority
     /// events)
     /// Called after [Event::AppWillResignActive] has been handled: blocks
-    /// (so the app is frozen) until the OS brings touchHLE back to the
-    /// foreground. Returns `false` if touchHLE should terminate instead; the
+    /// (so the app is frozen) until the OS brings PomeHLE back to the
+    /// foreground. Returns `false` if PomeHLE should terminate instead; the
     /// corresponding event is left in the queue in that case.
     pub fn wait_until_active(&mut self, options: &Options) -> bool {
         self.enable_event_polling = true;
@@ -1786,7 +1786,7 @@ impl Window {
             self.poll_for_events(options);
             // Another going-into-the-background event while already paused
             // (which shouldn't happen, but it would otherwise stop event
-            // polling, so touchHLE would never notice it's back in the
+            // polling, so PomeHLE would never notice it's back in the
             // foreground, or pause again right after resuming).
             if matches!(self.high_priority_event, Some(Event::AppWillResignActive)) {
                 self.high_priority_event = None;
@@ -2157,7 +2157,7 @@ impl Window {
         attr.set_context_profile(sdl2::video::GLProfile::Compatibility);
         let window = self
             .video_ctx
-            .window("touchHLE rendering", 1, 1)
+            .window("PomeHLE rendering", 1, 1)
             .hidden()
             .opengl()
             .build()
@@ -2211,7 +2211,7 @@ impl Window {
     }
 
     /// Whether drawing should be skipped because the window is minimized or
-    /// touchHLE is in the background.
+    /// PomeHLE is in the background.
     pub fn is_minimized(&self) -> bool {
         self.minimized
     }
@@ -2340,10 +2340,9 @@ impl Window {
                             gles11::UNSIGNED_BYTE,
                             buf.as_mut_ptr().cast(),
                         );
-                        let result =
-                            std::fs::write("/tmp/touchhle_shot.raw", &buf).and_then(|_| {
-                                std::fs::write("/tmp/touchhle_shot.dim", format!("{} {}", w, h))
-                            });
+                        let result = std::fs::write("/tmp/pomehle_shot.raw", &buf).and_then(|_| {
+                            std::fs::write("/tmp/pomehle_shot.dim", format!("{} {}", w, h))
+                        });
                         match result {
                             Ok(()) => {
                                 log!("[SHOT] saved screenshot {}x{}", w, h);
@@ -2618,7 +2617,7 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
         messagebox::ButtonData {
             flags: messagebox::MessageBoxButtonFlag::NOTHING,
             button_id: 0,
-            text: "Open touchHLE directory",
+            text: "Open PomeHLE directory",
         },
         messagebox::ButtonData {
             flags: messagebox::MessageBoxButtonFlag::NOTHING,
@@ -2630,8 +2629,8 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
     let Ok(clicked_button) = messagebox::show_message_box(
         messagebox::MessageBoxFlag::ERROR,
         &mbox,
-        "touchHLE crashed!",
-        &format!("touchHLE crashed with the following error: {error_message}"),
+        "PomeHLE crashed!",
+        &format!("PomeHLE crashed with the following error: {error_message}"),
         window.map(|win| &win.window),
         None,
     ) else {

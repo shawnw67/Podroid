@@ -593,7 +593,7 @@ pub fn run_run_loop(
             crate::frameworks::openal::handle_notifications(env);
         }
 
-        // Unfortunately, touchHLE has to poll for certain things repeatedly;
+        // Unfortunately, PomeHLE has to poll for certain things repeatedly;
         // it can't just wait until the next event appears.
         //
         // For optimal responsiveness we could poll as often as possible, but

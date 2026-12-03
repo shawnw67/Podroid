@@ -1,12 +1,17 @@
 /target
 /vendor/boost
+/PomeHLE_sandbox
+/PomeHLE_sqlite
 /Podroid_sandbox
 /Podroid_apps/*
-!/Podroid_apps/README.txt
 Podroid_log.txt
 Podroid_log_previous.txt
-Podroid_wallpaper.*
-Podroid_quick_options.txt
+/PomeHLE_apps/*
+!/PomeHLE_apps/README.txt
+PomeHLE_log.txt
+PomeHLE_log_previous.txt
+PomeHLE_wallpaper.*
+PomeHLE_quick_options.txt
 
 # Android
 
@@ -31,7 +36,7 @@ android/.kotlin/
 # Default developer dump file
 
 DUMP.txt
-/Podroid_UF_*.apk
+/PomeHLE_UF_*.apk
 
 # Preserve ignored legacy user data.
 /touchHLE_apps

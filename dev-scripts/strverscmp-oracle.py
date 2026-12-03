@@ -5,7 +5,7 @@
 """Generate comparison fixtures from an externally supplied GNU source file.
 
 Download SOURCE_URL separately, preserving its LGPL header. The reference is
-compiled only in a temporary directory and never linked into touchHLE.
+compiled only in a temporary directory and never linked into PomeHLE.
 Usage: python3 dev-scripts/strverscmp-oracle.py --reference SOURCE.c --output FILE
 """
 import argparse

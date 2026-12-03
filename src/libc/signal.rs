@@ -210,7 +210,7 @@ fn alloc_siginfo_context(env: &mut Environment, signum: i32) -> (MutVoidPtr, Mut
     env.mem
         .write(siginfo_words + SIGINFO_SI_SIGNO / 4, signum as u32);
     // si_code 0 == SI_USER: the signal came from `raise()`, which is exactly
-    // how touchHLE delivers every signal.
+    // how PomeHLE delivers every signal.
     env.mem.write(siginfo_words + SIGINFO_SI_CODE / 4, 0u32);
     // For a fault signal, the faulting address is the best approximation we
     // have: the PC the guest was executing when it raised.

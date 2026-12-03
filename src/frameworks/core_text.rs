@@ -162,7 +162,7 @@ pub type CTParagraphStyleRef = crate::objc::id;
 fn alloc_descriptor(env: &mut Environment, attrs: id) -> CTFontDescriptorRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CTFontDescriptor", &mut env.mem);
+        .get_known_class("_PomeHLE_CTFontDescriptor", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTFontDescriptorHostObject { attrs }),
@@ -179,7 +179,7 @@ fn alloc_font(env: &mut Environment, font: id) -> CTFontRef {
 }
 
 fn alloc_frame(env: &mut Environment, line: id, range: CFRange, origin: CGPoint) -> CTFrameRef {
-    let class = env.objc.get_known_class("_Podroid_CTFrame", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CTFrame", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTFrameHostObject {
@@ -194,7 +194,7 @@ fn alloc_frame(env: &mut Environment, line: id, range: CFRange, origin: CGPoint)
 fn alloc_framesetter(env: &mut Environment, attr_string: id) -> CTFramesetterRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CTFramesetter", &mut env.mem);
+        .get_known_class("_PomeHLE_CTFramesetter", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTFramesetterHostObject { attr_string }),
@@ -212,7 +212,7 @@ fn alloc_line(env: &mut Environment, text: id, font: id, attributes: id) -> CTLi
     } else {
         font
     };
-    let class = env.objc.get_known_class("_Podroid_CTLine", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CTLine", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTLineHostObject {
@@ -313,7 +313,7 @@ fn string_and_font_from_attr_string(
 }
 
 /// The file in `/System/Library/Fonts/Cache` (see `fs.rs`) that stands in for
-/// a font with this name or family and style. touchHLE ships the metric
+/// a font with this name or family and style. PomeHLE ships the metric
 /// compatible Liberation fonts, plus Arial and a bold Helvetica.
 fn system_font_file(name: &str, style: &str) -> &'static str {
     let name = name.to_ascii_lowercase();
@@ -398,7 +398,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_CTFont: NSObject
+@implementation _PomeHLE_CTFont: NSObject
 
 - (CGFloat)pointSize {
     CTFontGetSize(env, this)
@@ -458,7 +458,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 @end
 
-@implementation _Podroid_CTLine: NSObject
+@implementation _PomeHLE_CTLine: NSObject
 - (())dealloc {
     let host = env.objc.borrow::<CTLineHostObject>(this);
     let (text, font, attributes, runs) = (host.text, host.font, host.attributes, host.runs);
@@ -470,7 +470,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 @end
 
-@implementation _Podroid_CTRun: NSObject
+@implementation _PomeHLE_CTRun: NSObject
 - (())dealloc {
     let host = env.objc.borrow::<CTRunHostObject>(this);
     let (attributes, glyphs, positions) = (host.attributes, host.glyphs_ptr, host.positions_ptr);
@@ -481,7 +481,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 @end
 
-@implementation _Podroid_CTTypesetter: NSObject
+@implementation _PomeHLE_CTTypesetter: NSObject
 - (())dealloc {
     let attributed = env.objc.borrow::<CTTypesetterHostObject>(this).attributed;
     release(env, attributed);
@@ -489,19 +489,19 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 @end
 
-@implementation _Podroid_CTFontDescriptor: NSObject
+@implementation _PomeHLE_CTFontDescriptor: NSObject
 - (())dealloc {
     env.objc.dealloc_object(this, &mut env.mem)
 }
 @end
 
-@implementation _Podroid_CTFramesetter: NSObject
+@implementation _PomeHLE_CTFramesetter: NSObject
 - (())dealloc {
     env.objc.dealloc_object(this, &mut env.mem)
 }
 @end
 
-@implementation _Podroid_CTFrame: NSObject
+@implementation _PomeHLE_CTFrame: NSObject
 - (())dealloc {
     env.objc.dealloc_object(this, &mut env.mem)
 }
@@ -617,7 +617,7 @@ fn CTFontCreateWithName(
         narrow_glyph_scale,
         font: nil,
     });
-    let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CTFont", &mut env.mem);
     env.objc.alloc_object(class, host_object, &mut env.mem)
 }
 
@@ -669,7 +669,7 @@ fn CTLineCreateWithAttributedString(env: &mut Environment, attributed: id) -> id
             if is_uifont(env, candidate) {
                 font = alloc_font(env, candidate);
             } else {
-                let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+                let class = env.objc.get_known_class("_PomeHLE_CTFont", &mut env.mem);
                 let is_ct_font: bool = msg![env; candidate isKindOfClass:class];
                 if is_ct_font {
                     font = retain(env, candidate);
@@ -680,7 +680,7 @@ fn CTLineCreateWithAttributedString(env: &mut Environment, attributed: id) -> id
     if font.is_null() {
         font = CTFontCreateWithName(env, nil, 12.0, ConstPtr::null());
     }
-    let class = env.objc.get_known_class("_Podroid_CTLine", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CTLine", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTLineHostObject {
@@ -700,7 +700,7 @@ fn CTTypesetterCreateWithAttributedString(env: &mut Environment, attributed: id)
     retain(env, attributed);
     let class = env
         .objc
-        .get_known_class("_Podroid_CTTypesetter", &mut env.mem);
+        .get_known_class("_PomeHLE_CTTypesetter", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTTypesetterHostObject { attributed }),
@@ -796,13 +796,13 @@ fn CTLineGetGlyphRuns(env: &mut Environment, line: id) -> id {
 
     let mut fallback_ct_font: CTFontRef = nil;
     let mut entries = Vec::with_capacity(run_specs.len());
-    let run_class = env.objc.get_known_class("_Podroid_CTRun", &mut env.mem);
+    let run_class = env.objc.get_known_class("_PomeHLE_CTRun", &mut env.mem);
     for (is_fallback, glyphs, positions) in run_specs {
         let run_attrs = if is_fallback {
             if fallback_ct_font == nil {
                 let fb_cg = CGFontRetain(env, fonts[1]);
                 let fb_cg2 = CGFontRetain(env, fonts[1]);
-                let ct_class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+                let ct_class = env.objc.get_known_class("_PomeHLE_CTFont", &mut env.mem);
                 fallback_ct_font = env.objc.alloc_object(
                     ct_class,
                     Box::new(CTFontHostObject {
@@ -1113,7 +1113,7 @@ fn CTFontCreateWithGraphicsFont(
     let main = from_font(env, face);
     let fallback = from_font(env, fallback_face);
     let cg_fonts = [main, fallback];
-    let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CTFont", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTFontHostObject {
@@ -1310,7 +1310,7 @@ fn CTFontCopyPostScriptName(env: &mut Environment, font: CTFontRef) -> id {
 /// The original font's name is kept unless `attributes` carries a font name
 /// or family of its own, in which case those win (descriptor attributes
 /// override the original font's, as on iOS). Like the other CTFont
-/// constructors here the transform matrix is not applied: touchHLE's text
+/// constructors here the transform matrix is not applied: PomeHLE's text
 /// renderer only supports untransformed fonts.
 fn CTFontCreateCopyWithAttributes(
     env: &mut Environment,
@@ -1424,7 +1424,7 @@ fn CTFontDescriptorCreateMatchingFontDescriptor(
 
 /// `CTFontDescriptorCreateMatchingFontDescriptors` — returns descriptors
 /// matching the given one under `attributes` (a set of mandatory keys).
-/// touchHLE's font stack only exposes the built-in system fonts, so no
+/// PomeHLE's font stack only exposes the built-in system fonts, so no
 /// additional descriptors can ever match: return an empty (non-null)
 /// CFArray, which is what a real system returns when nothing matches.
 /// Returning NULL here makes some engines treat Core Text as broken and
@@ -1519,7 +1519,7 @@ fn CTFrameGetLineOrigins(
 
 /// `CFArrayRef CTFrameGetLines(CTFrameRef frame)`
 ///
-/// Returns the array of `CTLine`s that make up the frame. touchHLE lays the
+/// Returns the array of `CTLine`s that make up the frame. PomeHLE lays the
 /// frame out as a single line, so this returns a one-element array.
 ///
 /// Reference: <https://developer.apple.com/documentation/coretext/1509601-ctframegetlines>
@@ -1569,7 +1569,7 @@ fn CTFrameGetVisibleStringRange(env: &mut Environment, frame: CTFrameRef) -> CFR
 ///     CFRange stringRange, CGPathRef path, CFDictionaryRef frameAttributes)`
 ///
 /// Creates a frame laying the framesetter's attributed string into the
-/// supplied path's bounding region. touchHLE represents the laid-out frame as
+/// supplied path's bounding region. PomeHLE represents the laid-out frame as
 /// a single `CTLine` over the whole text; `CTFrameGetLines` then returns it.
 ///
 /// Reference: <https://developer.apple.com/documentation/coretext/1509702-ctframesettercreateframe>

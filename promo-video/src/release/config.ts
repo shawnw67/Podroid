@@ -15,7 +15,7 @@ export const DROP = bar(4);
 export const END_HIT = bar(26);
 export const RELEASE_SECONDS = END_HIT + 4;
 
-// Recordings from the OnePlus tablet (UFtouchHLE v0.3.26), normalized to
+// Recordings from the OnePlus tablet (PomeHLE v0.3.26), normalized to
 // 1696×1200 at 30 FPS. Screen aspect is 3392 / 2400.
 const REC = "assets/v0326/";
 export const SCREEN = 3392 / 2400;
@@ -295,7 +295,7 @@ export const wide = {
 export const outro = {
   start: END_HIT,
   note: "Android 10 及以上 · 现已发布",
-  url: "github.com/shawnw67/UFtouchHLE",
+  url: "github.com/shawnw67/PomeHLE",
 };
 
 export const audio = {

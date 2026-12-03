@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * What the launcher's game library keeps about each game: when it was last
  * played, for how long in all, whether it's a favourite and how far the
- * player got (which they set themselves: touchHLE can't tell).
+ * player got (which they set themselves: PomeHLE can't tell).
  *
  * Play time is counted by the game's own process (see MainActivity), which
  * is the only writer of each game's play time file. Everything else is the
@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets;
 final class Library {
     private Library() {}
 
-    static final String DIR = "Podroid_library";
+    static final String DIR = "PomeHLE_library";
     private static final String PREFS = "library";
 
     static final int STATUS_NOT_STARTED = 0;

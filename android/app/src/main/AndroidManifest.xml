@@ -56,7 +56,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- For KeepAliveService, which makes Android less likely to kill
-         touchHLE (and lose the app's unsaved progress) in the background -->
+         PomeHLE (and lose the app's unsaved progress) in the background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
@@ -77,7 +77,7 @@
 
         <!-- The launcher, see LauncherActivity.java -->
         <activity
-            android:name="org.podroid.android.LauncherActivity"
+            android:name="org.pomehle.android.LauncherActivity"
             android:alwaysRetainTaskState="true"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
@@ -88,10 +88,10 @@
             </intent-filter>
         </activity>
 
-        <!-- touchHLE proper, started by the launcher. It has its own process,
+        <!-- PomeHLE proper, started by the launcher. It has its own process,
              which ends when the app exits, so each app starts afresh. -->
         <activity
-            android:name="org.podroid.android.MainActivity"
+            android:name="org.pomehle.android.MainActivity"
             android:enableOnBackInvokedCallback="false"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|touchscreen|colorMode|mcc|mnc"
             android:exported="true"
@@ -118,7 +118,7 @@
 
         <!-- See KeepAliveService.java -->
         <service
-            android:name="org.podroid.android.KeepAliveService"
+            android:name="org.pomehle.android.KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:process=":game">
@@ -127,9 +127,9 @@
                 android:value="Preserve the active emulation session and unsaved game progress while temporarily backgrounded" />
         </service>
 
-        <!-- Opens a file manager for touchHLE's files, see src/paths.rs -->
+        <!-- Opens a file manager for PomeHLE's files, see src/paths.rs -->
         <activity
-            android:name="org.podroid.android.FileManagerActivity"
+            android:name="org.pomehle.android.FileManagerActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -142,13 +142,13 @@
         </activity>
 
         <provider
-            android:name="org.podroid.android.GameReportProvider"
+            android:name="org.pomehle.android.GameReportProvider"
             android:authorities="${applicationId}.reports"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <provider
-            android:name="org.podroid.android.DocumentsProvider"
+            android:name="org.pomehle.android.DocumentsProvider"
             android:authorities="${applicationId}.provider"
             android:exported="true"
             android:grantUriPermissions="true"

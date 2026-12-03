@@ -37,7 +37,7 @@ use std::ffi::OsStr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-const PODROID_ICON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/res/icon_uf.png"));
+const POMEHLE_ICON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/res/icon_uf.png"));
 
 struct AppInfo {
     path: PathBuf,
@@ -65,7 +65,7 @@ fn load_apps(options: &Options) -> Result<Vec<AppInfo>, String> {
 
     if !apps_dir.is_dir() {
         Err(format!(
-            "找不到 {} 文件夹。请确认 Podroid 是从正确的位置启动的。",
+            "找不到 {} 文件夹。请确认 PomeHLE 是从正确的位置启动的。",
             apps_dir.display()
         ))
     } else {
@@ -80,7 +80,7 @@ fn load_apps(options: &Options) -> Result<Vec<AppInfo>, String> {
             .and_then(|apps| {
                 if apps.is_empty() {
                     Err(format!(
-                        "{} 文件夹里还没有应用。\n\n点击下方的「文件管理」，把解压后的 .app 文件夹放进 Podroid_apps。",
+                        "{} 文件夹里还没有应用。\n\n点击下方的「文件管理」，把解压后的 .app 文件夹放进 PomeHLE_apps。",
                         apps_dir.display()
                     ))
                 } else {
@@ -162,7 +162,7 @@ struct AppPickerDelegateHostObject {
     fullscreen: Option<bool>,
     /// Button tapped among the quick options that use `quickOptionTapped:`.
     option_tapped: id,
-    /// Set when touchHLE returns from the background (e.g. after using the
+    /// Set when PomeHLE returns from the background (e.g. after using the
     /// file manager), so the app list can be reloaded.
     became_active: bool,
 }
@@ -171,7 +171,7 @@ impl HostObject for AppPickerDelegateHostObject {}
 pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     // Not a real iOS dylib obviously. This shouldn't really be in the list of
     // dylibs if we can avoid it somehow (TODO?).
-    path: "/.touchHLE/AppPickerHelpers.dylib",
+    path: "/.PomeHLE/AppPickerHelpers.dylib",
     aliases: &[],
     class_exports: &[CLASSES],
     constant_exports: &[],
@@ -185,7 +185,7 @@ const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_AppPickerDelegate: NSObject
+@implementation _PomeHLE_AppPickerDelegate: NSObject
 
 - (())iconTapped:(id)sender {
     // There is no allocWithZone: that creates AppPickerDelegateHostObject, so
@@ -278,11 +278,11 @@ const CLASSES: ClassExports = objc_classes! {
             if let Err(e) = url_res {
                 echo!("Couldn't open file manager at {:?}: {}", url, e);
             } else if crate::window::Window::rotatable_fullscreen() {
-                // On Android, touchHLE is paused while the file manager is
+                // On Android, PomeHLE is paused while the file manager is
                 // open, and the app list is reloaded when it returns.
                 echo!("Opened file manager at {:?}.", url);
             } else {
-                // Elsewhere touchHLE stays in the foreground, so there's no
+                // Elsewhere PomeHLE stays in the foreground, so there's no
                 // good moment to reload the app list; exit so it's fresh
                 // next time.
                 echo!("Opened file manager at {:?}, exiting.", url);
@@ -297,7 +297,7 @@ const CLASSES: ClassExports = objc_classes! {
     // Assert (see above).
     let _ = env.objc.borrow_mut::<AppPickerDelegateHostObject>(this);
 
-    let url = ns_string::get_static_str(env, "https://touchhle.org/");
+    let url = ns_string::get_static_str(env, "https://github.com/shawnw67/PomeHLE");
     let url: id = msg_class![env; NSURL URLWithString:url];
     let ui_application: id = msg_class![env; UIApplication sharedApplication];
     assert!(msg![env; ui_application openURL:url]);
@@ -312,7 +312,7 @@ fn show_app_picker_gui(
     apps: Result<Vec<AppInfo>, String>,
 ) -> Result<(PathBuf, Vec<String>), String> {
     let icon = {
-        let mut image = Image::from_bytes(PODROID_ICON).unwrap();
+        let mut image = Image::from_bytes(POMEHLE_ICON).unwrap();
         // should match Bundle::load_icon()
         image.round_corners(
             (10.0 / 57.0) * (image.dimensions().0 as f32),
@@ -337,7 +337,7 @@ fn app_picker_inner(
     let ui_application: id = msg_class![env; UIApplication new];
     let delegate = env
         .objc
-        .get_known_class("_Podroid_AppPickerDelegate", &mut env.mem);
+        .get_known_class("_PomeHLE_AppPickerDelegate", &mut env.mem);
     let delegate = env.objc.alloc_object(
         delegate,
         Box::<AppPickerDelegateHostObject>::default(),
@@ -414,7 +414,7 @@ fn app_picker_inner(
 
     // Header: icon, name and a hint
     {
-        let mut icon = Image::from_bytes(PODROID_ICON).unwrap();
+        let mut icon = Image::from_bytes(POMEHLE_ICON).unwrap();
         icon.round_corners(
             (10.0 / 57.0) * (icon.dimensions().0 as f32),
             /* four_corners: */ true,
@@ -430,7 +430,7 @@ fn app_picker_inner(
         })];
         () = msg![env; main_view addSubview:icon_view];
 
-        let title = "Podroid".to_string();
+        let title = "PomeHLE".to_string();
         add_label(
             env,
             main_view,
@@ -463,15 +463,15 @@ fn app_picker_inner(
         () = msg![env; main_view addSubview:divider];
     }
 
-    // If touchHLE crashed last time, say where to find the log, which is
-    // needed to find out why (and is easily lost by running touchHLE again).
+    // If PomeHLE crashed last time, say where to find the log, which is
+    // needed to find out why (and is easily lost by running PomeHLE again).
     if previous_run_crashed() {
         // Between the header and the icons, where it can't overlap anything.
         add_label(
             env,
             main_view,
             (8.0, 66.0, app_frame.size.width - 16.0, 13.0),
-            "上次运行出错退出 · 日志：文件管理 › Podroid_log_previous.txt",
+            "上次运行出错退出 · 日志：文件管理 › PomeHLE_log_previous.txt",
             9.0,
             false,
             WARNING_TEXT_COLOR,
@@ -702,7 +702,7 @@ fn app_picker_inner(
     () = msg![env; window makeKeyAndVisible];
 
     let main_run_loop: id = msg_class![env; NSRunLoop mainRunLoop];
-    // If an app is picked, this loop returns. If the user quits touchHLE, the
+    // If an app is picked, this loop returns. If the user quits PomeHLE, the
     // process exits.
     let app_path = loop {
         run_run_loop_single_iteration(env, main_run_loop);
@@ -748,7 +748,7 @@ fn app_picker_inner(
                     crate::frameworks::core_animation::recomposite_if_necessary(
                         env, /* force: */ true,
                     );
-                    // Ensure touchHLE is responsive from the OS perspective,
+                    // Ensure PomeHLE is responsive from the OS perspective,
                     // otherwise screen redraw might not show up? (Unclear if
                     // this explanation is correct.)
                     run_run_loop_single_iteration(env, main_run_loop);
@@ -1224,9 +1224,9 @@ const SUBTLE_TEXT_COLOR: (CGFloat, CGFloat, CGFloat, CGFloat) = (0.75, 0.8, 0.9,
 const WARNING_TEXT_COLOR: (CGFloat, CGFloat, CGFloat, CGFloat) = (1.0, 0.78, 0.4, 1.0);
 
 /// Whether the log of the previous run (see [crate::log::get_log_file]) shows
-/// that touchHLE crashed.
+/// that PomeHLE crashed.
 fn previous_run_crashed() -> bool {
-    std::fs::read_to_string(paths::user_data_base_path().join("Podroid_log_previous.txt"))
+    std::fs::read_to_string(paths::user_data_base_path().join("PomeHLE_log_previous.txt"))
         .is_ok_and(|log| {
             // Written by the panic hook on Android, when a panic happens
             // while running an app, and when one happens in the app picker.
@@ -1543,7 +1543,7 @@ fn change_copyright_page(
 }
 
 /// Where the quick options are remembered, in the user data directory.
-const QUICK_OPTIONS_FILE: &str = "Podroid_quick_options.txt";
+const QUICK_OPTIONS_FILE: &str = "PomeHLE_quick_options.txt";
 
 struct QuickOptionsStuff {
     main_view: id,

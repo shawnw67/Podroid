@@ -48,7 +48,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // `+ (BOOL)canSendTweet` — Apple: "Returns whether the user has access to
 // Twitter on the device." Real iPhone OS gates this on the user having
-// added a Twitter account in Settings → Twitter (iOS 5+). touchHLE has
+// added a Twitter account in Settings → Twitter (iOS 5+). PomeHLE has
 // no Accounts framework backing and no system Twitter login, so we
 // report `NO`; apps then take their documented "Twitter is not
 // configured" branch instead of crashing inside `+[TWTweetComposeViewController
@@ -138,7 +138,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         // нужно использовать внутреннее FFI
         // эмулятора (вызов указателя функции).
         // Чтобы избежать паник компилятора
-        // из-за разницы в версиях touchHLE, мы
+        // из-за разницы в версиях PomeHLE, мы
         // оставляем логирование. Игра не
         // зависнет, так как окно будет
         // считаться "закрытым" через базовый

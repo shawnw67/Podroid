@@ -870,7 +870,7 @@ fn getrusage(env: &mut Environment, who: i32, usage_ptr: MutPtr<rusage>) -> i32 
 ///
 /// Per Apple's `strftime_l(3)` man page (iPhoneOS man pages), this behaves
 /// exactly like `strftime()` except it formats using the supplied extended
-/// locale instead of the global locale. touchHLE only models the "C"
+/// locale instead of the global locale. PomeHLE only models the "C"
 /// locale, so the locale argument is ignored and we forward to `strftime`.
 /// This symbol is imported by libstdc++/libc++ iostreams (`std::time_put`),
 /// which guest C++ code hits when formatting dates.

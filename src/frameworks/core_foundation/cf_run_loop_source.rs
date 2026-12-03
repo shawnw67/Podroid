@@ -64,7 +64,7 @@ fn CFRunLoopSourceCreate(
     }
     let class = env
         .objc
-        .get_known_class("_Podroid_CFRunLoopSource", &mut env.mem);
+        .get_known_class("_PomeHLE_CFRunLoopSource", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(Source {
@@ -227,7 +227,7 @@ pub fn perform_signaled_sources(env: &mut Environment, run_loop: id) {
 
 pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
-@implementation _Podroid_CFRunLoopSource: NSObject
+@implementation _PomeHLE_CFRunLoopSource: NSObject
 - (())dealloc {
     let context = env.objc.borrow::<Source>(this).context;
     let callback = context.release;

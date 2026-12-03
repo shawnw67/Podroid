@@ -19,7 +19,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("UF_LAN_TEST_BINARY", ROOT / "target/release/Podroid"))
+BINARY = Path(os.environ.get("UF_LAN_TEST_BINARY", ROOT / "target/release/PomeHLE"))
 OUT = ROOT / "target/lan-tests"
 NODES = []
 

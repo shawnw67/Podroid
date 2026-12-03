@@ -403,7 +403,7 @@ fn __dynamic_cast(
     src2dst_offset: i32,
 ) -> ConstVoidPtr {
     static TRACE_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let trace = std::env::var_os("TOUCHHLE_TRACE_DYNAMIC_CAST").is_some()
+    let trace = std::env::var_os("POMEHLE_TRACE_DYNAMIC_CAST").is_some()
         && TRACE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 64;
     if trace {
         log!(

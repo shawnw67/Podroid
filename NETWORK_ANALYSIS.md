@@ -1,12 +1,12 @@
 # MHP2G 多人联机：源码分析与技术验证
 
-分析日期：2026-10-27。源码基线：`47e9bf7ca817e2237c5718861f516768c138a612`，UFtouchHLE `trunk`。
+分析日期：2026-10-27。源码基线：`47e9bf7ca817e2237c5718861f516768c138a612`，PomeHLE `trunk`。
 
 本报告只覆盖第一阶段：源码阅读、IPA / Mach-O 静态分析、既有接口回环验证和架构建议。未修改游戏逻辑、Rust 核心或 Android 网络实现，未实现 GameKit 联机、发现服务或真实多人匹配。这里的“建议新增”模块和协议均尚不存在。
 
 ## 1. 结论与证据等级
 
-**该 P2G 样本的多人代码使用 Game Center / GameKit 实时匹配接口。推荐在 touchHLE 内补齐游戏实际使用的旧版 GameKit 接口，以设备间直连传输替换其服务与传输依赖，保留游戏自己的匹配状态机、协议载荷和狩猎同步逻辑。**
+**该 P2G 样本的多人代码使用 Game Center / GameKit 实时匹配接口。推荐在 PomeHLE 内补齐游戏实际使用的旧版 GameKit 接口，以设备间直连传输替换其服务与传输依赖，保留游戏自己的匹配状态机、协议载荷和狩猎同步逻辑。**
 
 这不是依据游戏年代或 `GameKit.framework` 链接作出的预设：已解析到 `GameCenterSupport` 类、`GKMatchDelegate` 协议、匹配回调、发送接口及具体方法的 Thumb 指令证据。尤其要注意，游戏名为 `sendUDP` / `sendTCP` 的方法实际调用 `GKMatch` 发送接口，不能将其直接当成 BSD socket 调用。
 
@@ -21,7 +21,7 @@
 
 ## 2. 分析样本与复现方式
 
-本地样本：`Podroid_apps/p2g.ipa`，主程序 `Payload/MHP2G.app/MHP2G`。
+本地样本：`PomeHLE_apps/p2g.ipa`，主程序 `Payload/MHP2G.app/MHP2G`。
 
 | 字段 | 实际结果 |
 | --- | --- |
@@ -41,12 +41,12 @@
 
 ```sh
 mkdir -p target/network-analysis
-python3 dev-scripts/analyze-mhp2g-network.py Podroid_apps/p2g.ipa \
+python3 dev-scripts/analyze-mhp2g-network.py PomeHLE_apps/p2g.ipa \
   > target/network-analysis/p2g.json
 
 # 可选：用 macOS llvm 工具提供可核对的静态指令证据。
-unzip -oqj Podroid_apps/p2g.ipa Payload/MHP2G.app/MHP2G -d target/network-analysis
-python3 dev-scripts/analyze-mhp2g-network.py Podroid_apps/p2g.ipa \
+unzip -oqj PomeHLE_apps/p2g.ipa Payload/MHP2G.app/MHP2G -d target/network-analysis
+python3 dev-scripts/analyze-mhp2g-network.py PomeHLE_apps/p2g.ipa \
   --disassemble target/network-analysis/MHP2G \
   > target/network-analysis/p2g.json
 xcrun nm -um target/network-analysis/MHP2G
@@ -54,7 +54,7 @@ xcrun nm -um target/network-analysis/MHP2G
 
 `--disassemble` 验证被反汇编文件与选中 slice 完全一致；只识别有界的 `MOVW/MOVT/ADD PC` 选择器加载序列，不声称完成控制流、接收者数据流或全部调用图恢复。网络关键字过滤可能命中音频 `Session`、手柄连接通知等无关结果，必须结合方法归属判断。当前解析器不支持 arm64 ObjC 元数据或相对方法列表，遇到不支持的格式会报错。
 
-## 3. touchHLE 架构与源码定位
+## 3. PomeHLE 架构与源码定位
 
 | 层次 | 文件与关键入口 | 与联机的关系 |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ xcrun nm -um target/network-analysis/MHP2G
 - group、playerAttributes 的实际值与含义、房间筛选规则、玩家排序 / 领导者选择、包格式与大小、回调要求的精确顺序和超时。
 - 是否还存在资源中的关卡 / 下载任务服务、证书校验或完整性校验；本次未进行全资源协议逆向。
 - 未查服务当前在线状态，未向这些域名发请求；不宣称其存活或已关闭。
-- 没有证明与真实 iOS 客户端可互通。建议首个支持目标明确为相同游戏版本的 UFtouchHLE ↔ UFtouchHLE。
+- 没有证明与真实 iOS 客户端可互通。建议首个支持目标明确为相同游戏版本的 PomeHLE ↔ PomeHLE。
 
 已确认的身份层阻塞点是 `GKLocalPlayer.localPlayer == nil`；`findMatch` 永不回调也是独立阻塞点。具体多人入口先遇到 Reachability、登录还是其他条件，仍须动态跟踪。仅开启启动器的“允许游戏联网”不会修复这两个问题。
 
@@ -218,7 +218,7 @@ GameKit 宿主兼容层：身份、匹配状态、玩家列表、Block / delegat
     └─ 后续 VPN 地址 ─────────────┘
     │ 每对玩家直接传输：可靠通道 + 非可靠数据报
     ▼
-对端 UFtouchHLE → 对端 GameKit 兼容层 → 原游戏接收回调
+对端 PomeHLE → 对端 GameKit 兼容层 → 原游戏接收回调
 ```
 
 ### 可复用与必须补齐

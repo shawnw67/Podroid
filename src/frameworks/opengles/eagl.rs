@@ -90,16 +90,16 @@ fn effective_eagl_api(
     prefer_gles2_context: bool,
     force_gles1_context: bool,
 ) -> EAGLRenderingAPI {
-    // Hardcoded driver pin: TOUCHHLE_FORCE_EAGL_API forces the reported/
+    // Hardcoded driver pin: POMEHLE_FORCE_EAGL_API forces the reported/
     // effective EAGL rendering API (1, 2 or 3) regardless of what the guest
     // app requested. This pins the GPU driver surface the app sees, mirroring
-    // TOUCHHLE_FORCE_GLES1 on the context-creation side.
-    if let Ok(forced) = std::env::var("TOUCHHLE_FORCE_EAGL_API") {
+    // POMEHLE_FORCE_GLES1 on the context-creation side.
+    if let Ok(forced) = std::env::var("POMEHLE_FORCE_EAGL_API") {
         let forced = forced.trim();
         if let Ok(v) = forced.parse::<EAGLRenderingAPI>() {
             if (1..=3).contains(&v) && v != requested {
                 log!(
-                    "EAGL: TOUCHHLE_FORCE_EAGL_API active, overriding requested API {} with {}",
+                    "EAGL: POMEHLE_FORCE_EAGL_API active, overriding requested API {} with {}",
                     requested,
                     v
                 );
@@ -693,7 +693,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Apple's `EAGLContext` documentation for
     // `-renderbufferStorage:fromDrawable:` states that passing `nil` for the
     // drawable "deletes any earlier binding" of the currently bound
-    // renderbuffer to a drawable and returns `YES`. touchHLE used to
+    // renderbuffer to a drawable and returns `YES`. PomeHLE used to
     // assert against this case (`drawable != nil`), which crashed apps
     // that legitimately unbind during teardown (e.g. Resident Evil 4 —
     // HyperHLE log #5 — calls `renderbufferStorage:fromDrawable:nil`
@@ -793,7 +793,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             // Beyond Gravity — HyperHLE log #1) momentarily present a layer
             // whose `bounds.size` is bogus (non-finite, negative, or zero)
             // during an unbind/rebind cycle while tearing down and recreating
-            // their EAGL surface. touchHLE used to `assert!` the size was in a
+            // their EAGL surface. PomeHLE used to `assert!` the size was in a
             // sane range, which aborted the whole emulator. Real iOS never
             // crashes here — it simply allocates a renderbuffer sized to the
             // (screen-sized) drawable. Match that by falling back to the main
@@ -874,7 +874,7 @@ pub const CLASSES: ClassExports = objc_classes! {
                 drawable, width, height, contents_scale, scale_hack
             );
 
-            if std::env::var_os("TOUCHHLE_FORCE_LANDSCAPE_RENDERBUFFER").is_some() {
+            if std::env::var_os("POMEHLE_FORCE_LANDSCAPE_RENDERBUFFER").is_some() {
                 let is_landscape = env
                     .window
                     .as_ref()
@@ -888,7 +888,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
                 if is_landscape && height > width {
                     log!(
-                        "TOUCHHLE_FORCE_LANDSCAPE_RENDERBUFFER=1: swapping EAGL renderbuffer storage from {}x{} to {}x{}",
+                        "POMEHLE_FORCE_LANDSCAPE_RENDERBUFFER=1: swapping EAGL renderbuffer storage from {}x{} to {}x{}",
                         width,
                         height,
                         height,
@@ -897,7 +897,7 @@ pub const CLASSES: ClassExports = objc_classes! {
                     std::mem::swap(&mut width, &mut height);
                 } else {
                     log!(
-                        "TOUCHHLE_FORCE_LANDSCAPE_RENDERBUFFER=1: keeping EAGL renderbuffer storage at {}x{} (is_landscape={})",
+                        "POMEHLE_FORCE_LANDSCAPE_RENDERBUFFER=1: keeping EAGL renderbuffer storage at {}x{} (is_landscape={})",
                         width,
                         height,
                         is_landscape
@@ -1201,7 +1201,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 /// Implement framerate limiting.
 ///
 /// The real iPhone OS seems to force 60Hz v-sync in `presentRenderbuffer:`.
-/// touchHLE does not force v-sync, and its users might not have 60Hz monitors
+/// PomeHLE does not force v-sync, and its users might not have 60Hz monitors
 /// in any case, so to avoid excessive FPS or games running too fast, we need
 /// to simulate it.
 ///
@@ -2044,7 +2044,7 @@ unsafe fn present_renderbuffer_es2(
         // app's draws by the driver, so no explicit sync is needed here. A
         // glFinish() at this point drains the whole GPU pipeline every frame
         // (the most expensive thing a presenter can do on a tile-based GPU),
-        // so it is opt-in: --present-finish / TOUCHHLE_PRESENT_FINISH=1.
+        // so it is opt-in: --present-finish / POMEHLE_PRESENT_FINISH=1.
         if present_finish {
             gles.Finish();
         }

@@ -15,7 +15,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const DUMP_DIR: &str = "/tmp/touchhle_dump";
+pub const DUMP_DIR: &str = "/tmp/pomehle_dump";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 

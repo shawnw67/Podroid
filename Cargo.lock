@@ -3,16 +3,16 @@
 version = 4
 
 [[package]]
-name = "Podroid"
+name = "PomeHLE"
 version = "0.3.0"
 dependencies = [
- "Podroid_dynarmic_wrapper",
- "Podroid_gl_bindings",
- "Podroid_libxml2_wrapper",
- "Podroid_openal_soft_wrapper",
- "Podroid_pvrt_decompress_wrapper",
- "Podroid_stb_image_wrapper",
- "Podroid_version",
+ "PomeHLE_dynarmic_wrapper",
+ "PomeHLE_gl_bindings",
+ "PomeHLE_libxml2_wrapper",
+ "PomeHLE_openal_soft_wrapper",
+ "PomeHLE_pvrt_decompress_wrapper",
+ "PomeHLE_stb_image_wrapper",
+ "PomeHLE_version",
  "aes",
  "bzip2",
  "cargo-license",
@@ -53,7 +53,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "Podroid_dynarmic_wrapper"
+name = "PomeHLE_dynarmic_wrapper"
 version = "0.3.0"
 dependencies = [
  "cc",
@@ -61,14 +61,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "Podroid_gl_bindings"
+name = "PomeHLE_gl_bindings"
 version = "0.3.0"
 dependencies = [
  "gl_generator",
 ]
 
 [[package]]
-name = "Podroid_libxml2_wrapper"
+name = "PomeHLE_libxml2_wrapper"
 version = "0.3.0"
 dependencies = [
  "cc",
@@ -76,28 +76,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "Podroid_openal_soft_wrapper"
+name = "PomeHLE_openal_soft_wrapper"
 version = "0.3.0"
 dependencies = [
  "cmake",
 ]
 
 [[package]]
-name = "Podroid_pvrt_decompress_wrapper"
+name = "PomeHLE_pvrt_decompress_wrapper"
 version = "0.3.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "Podroid_stb_image_wrapper"
+name = "PomeHLE_stb_image_wrapper"
 version = "0.3.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "Podroid_version"
+name = "PomeHLE_version"
 version = "0.3.0"
 
 [[package]]

@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -15,9 +15,9 @@ import android.provider.DocumentsContract;
 import android.widget.Toast;
 
 /**
- * Opens a file manager showing touchHLE's files (see DocumentsProvider).
+ * Opens a file manager showing PomeHLE's files (see DocumentsProvider).
  *
- * touchHLE requests this by opening a "&lt;applicationId&gt;.files://" URL (see
+ * PomeHLE requests this by opening a "&lt;applicationId&gt;.files://" URL (see
  * src/paths.rs). Simply viewing the provider's root URI, as was done before,
  * doesn't work on many devices whose vendor replaced the system file manager,
  * so several ways are tried in turn.
@@ -46,7 +46,7 @@ public class FileManagerActivity extends Activity {
             // it installed even though it has no launcher icon.
             viewIntent(rootUri, ROOT_MIME_TYPE, "com.google.android.documentsui"),
             viewIntent(rootUri, ROOT_MIME_TYPE, "com.android.documentsui"),
-            // What touchHLE did originally.
+            // What PomeHLE did originally.
             viewIntent(rootUri, null, null),
         };
 

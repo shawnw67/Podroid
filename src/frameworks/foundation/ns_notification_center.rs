@@ -95,9 +95,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_NSNotificationBlockObserver: NSObject
+@implementation _PomeHLE_NSNotificationBlockObserver: NSObject
 
-- (())_Podroid_handleNotification:(id)notification {
+- (())_PomeHLE_handleNotification:(id)notification {
     let block = env.objc.borrow::<BlockObserverHostObject>(this).block;
     if block == nil {
         return;
@@ -203,7 +203,7 @@ pub const CLASSES: ClassExports = objc_classes! {
               usingBlock:(id)block {
     let token_class = env
         .objc
-        .get_known_class("_Podroid_NSNotificationBlockObserver", &mut env.mem);
+        .get_known_class("_PomeHLE_NSNotificationBlockObserver", &mut env.mem);
     let token = env.objc.alloc_object(
         token_class,
         Box::new(BlockObserverHostObject { block }),
@@ -211,7 +211,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     );
     let sel = env
         .objc
-        .lookup_selector("_Podroid_handleNotification:")
+        .lookup_selector("_PomeHLE_handleNotification:")
         .unwrap();
     () = msg![env; this addObserver:token selector:sel name:name object:object];
     // Keep the token alive while registered (released if never removed).

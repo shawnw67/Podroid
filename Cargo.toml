@@ -10,10 +10,10 @@ version = "0.3.0"
 edition = "2021"
 license = "MPL-2.0"
 authors = ["touchHLE project contributors"]
-homepage = "https://touchhle.org/"
+homepage = "https://github.com/shawnw67/PomeHLE"
 
 [package]
-name = "Podroid"
+name = "PomeHLE"
 version = { workspace = true }
 edition = { workspace = true }
 license = { workspace = true }
@@ -25,12 +25,12 @@ homepage = { workspace = true }
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "Podroid"
+name = "PomeHLE"
 path = "src/bin.rs"
 
 [features]
 default = ["static"]
-static = ["sdl2/bundled", "sdl2/static-link", "Podroid_openal_soft_wrapper/static", "Podroid_libxml2_wrapper/static"]
+static = ["sdl2/bundled", "sdl2/static-link", "PomeHLE_openal_soft_wrapper/static", "PomeHLE_libxml2_wrapper/static"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -82,18 +82,18 @@ encoding_rs = "0.8.35"
 # We currently use a fork of rust-sdl2 because we need a fix for Android builds
 # that's not upstream yet.
 # The HIDAPI feature is enabled because rust-sdl2 hides the SDL2 sensor features
-# behind this, but the actual HIDAPI is not used by touchHLE (see window.rs).
+# behind this, but the actual HIDAPI is not used by PomeHLE (see window.rs).
 # Note that the submodule in vendor/SDL2/ must use exactly the same revision of
 # SDL2 that rust-sdl2 uses, so that the Android JNI interface matches.
 sdl2 = { git = "https://github.com/touchHLE/rust-sdl2", tag = "touchHLE-3", features = ["hidapi"] }
 sdl2-sys = { git = "https://github.com/touchHLE/rust-sdl2", tag = "touchHLE-3" }
-Podroid_dynarmic_wrapper = { path = "src/cpu/dynarmic_wrapper" }
-Podroid_gl_bindings = { path = "src/gles/gl_bindings" }
-Podroid_openal_soft_wrapper = { path = "src/audio/openal_soft_wrapper" }
-Podroid_libxml2_wrapper = { path = "src/frameworks/libxml2_wrapper" }
-Podroid_pvrt_decompress_wrapper = { path = "src/image/pvrt_decompress_wrapper" }
-Podroid_stb_image_wrapper = { path = "src/image/stb_image_wrapper" }
-Podroid_version = { path = "src/version" }
+PomeHLE_dynarmic_wrapper = { path = "src/cpu/dynarmic_wrapper" }
+PomeHLE_gl_bindings = { path = "src/gles/gl_bindings" }
+PomeHLE_openal_soft_wrapper = { path = "src/audio/openal_soft_wrapper" }
+PomeHLE_libxml2_wrapper = { path = "src/frameworks/libxml2_wrapper" }
+PomeHLE_pvrt_decompress_wrapper = { path = "src/image/pvrt_decompress_wrapper" }
+PomeHLE_stb_image_wrapper = { path = "src/image/stb_image_wrapper" }
+PomeHLE_version = { path = "src/version" }
 windows-sys = { version = "0.61.0", features = ["Win32_System_Memory"] }
 nibarchive = "0.1.0"
 libc = "0.2.180"

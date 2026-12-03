@@ -6,7 +6,7 @@
 
 Uses existing APIs only; no game assets, discovery, GameKit replacement, or
 external connections. All host sockets bind to 127.0.0.1 on ephemeral ports.
-Build touchHLE first. Generates the fixture and link stubs under target/.
+Build PomeHLE first. Generates the fixture and link stubs under target/.
 Usage: python3 dev-scripts/network-analysis-smoke.py
 """
 
@@ -102,7 +102,7 @@ def main():
     app = out / "SocketSmoke.app"
     app.mkdir(exist_ok=True)
     with (app / "Info.plist").open("wb") as file:
-        plistlib.dump(dict(CFBundleExecutable="SocketSmoke", CFBundleIdentifier="org.touchhle.analysis.socket",
+        plistlib.dump(dict(CFBundleExecutable="SocketSmoke", CFBundleIdentifier="org.pomehle.analysis.socket",
                           CFBundleName="SocketSmoke", CFBundleVersion="1.0"), file)
     helper.run(["clang", *helper.CFLAGS, "-c", str(out / "start.s"), "-o", str(out / "start.o")])
     helper.run(["clang", *helper.CFLAGS, "-c", str(source), "-o", str(out / "socket.o")])
@@ -142,7 +142,7 @@ def main():
                 threads = [threading.Thread(target=echo_udp, args=(udp,)), threading.Thread(target=echo_tcp, args=(tcp,))]
                 for thread in threads:
                     thread.start()
-            command = [helper.TOUCHHLE, str(app), "--headless", "--no-error-popup"]
+            command = [helper.POMEHLE, str(app), "--headless", "--no-error-popup"]
             if mode == "enabled":
                 command.append("--allow-network-access")
             result = subprocess.run(command + ["--args", mode, *ports], capture_output=True, text=True, timeout=30)

@@ -21,11 +21,11 @@ pub static LOG_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 pub fn get_log_file() -> &'static File {
     static LOG_FILE: LazyLock<File> = LazyLock::new(|| {
         let base = crate::paths::user_data_base_path();
-        let path = base.join("Podroid_log.txt");
-        // Keep the log of the previous run. If touchHLE crashed (especially
+        let path = base.join("PomeHLE_log.txt");
+        // Keep the log of the previous run. If PomeHLE crashed (especially
         // on Android, where it's easy to relaunch it straight away), that log
         // is the one that's needed to find out why.
-        let _ = std::fs::rename(&path, base.join("Podroid_log_previous.txt"));
+        let _ = std::fs::rename(&path, base.join("PomeHLE_log_previous.txt"));
         File::create(path).unwrap()
     });
 
@@ -89,7 +89,7 @@ macro_rules! log_file_only {
 }
 
 /// Print a message (with implicit newline). This should be used for all
-/// touchHLE output that isn't coming from the app itself.
+/// PomeHLE output that isn't coming from the app itself.
 ///
 /// Prefer use [log] or [log_dbg] for errors and warnings during emulation.
 macro_rules! echo {
@@ -105,7 +105,7 @@ macro_rules! echo {
 /// Use [echo] rather than calling this directly.
 ///
 /// Apps sometimes trigger the same warning on every frame (e.g. by calling an
-/// unimplemented function). Writing it out every time slows touchHLE down,
+/// unimplemented function). Writing it out every time slows PomeHLE down,
 /// especially on Android, and makes the log file huge, so after a few
 /// identical lines in a row, the rest are only counted.
 pub fn echo_line(line: &str) {
@@ -182,6 +182,6 @@ macro_rules! echo_no_panic {
     }
 }
 
-/// Put modules to enable [log_dbg] for here, e.g. "Podroid::mem" to see when
+/// Put modules to enable [log_dbg] for here, e.g. "PomeHLE::mem" to see when
 /// memory is allocated and freed.
 pub const ENABLED_MODULES: &[&str] = &[];

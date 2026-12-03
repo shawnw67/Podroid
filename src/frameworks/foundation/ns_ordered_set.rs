@@ -28,7 +28,7 @@ use crate::objc::{
 };
 use crate::Environment;
 
-/// Belongs to _Podroid_NSOrderedSet and _Podroid_NSMutableOrderedSet.
+/// Belongs to _PomeHLE_NSOrderedSet and _PomeHLE_NSMutableOrderedSet.
 #[derive(Debug, Default)]
 struct OrderedSetHostObject {
     /// Objects in insertion order. Each object is retained by this Vec and
@@ -57,7 +57,7 @@ fn index_of(env: &mut Environment, this: id, object: id) -> Option<usize> {
 fn append_unique(env: &mut Environment, this: id, object: id) {
     if object == nil {
         // Matches Apple: inserting nil raises NSInvalidArgumentException.
-        // We log instead of unwinding, consistent with touchHLE's
+        // We log instead of unwinding, consistent with PomeHLE's
         // NSException handling.
         log!("Warning: attempted to add nil to an NSOrderedSet; ignoring.");
         return;
@@ -90,18 +90,18 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // NSOrderedSet is an abstract class (class cluster). Our single concrete
 // implementation for both the immutable and mutable variants is
-// _Podroid_NSOrderedSet / _Podroid_NSMutableOrderedSet.
+// _PomeHLE_NSOrderedSet / _PomeHLE_NSMutableOrderedSet.
 @implementation NSOrderedSet: NSObject
 
 + (id)allocWithZone:(NSZonePtr)zone {
     if this != env.objc.get_known_class("NSOrderedSet", &mut env.mem) {
         log!(
             "Warning: +[{:?} allocWithZone:] called on NSOrderedSet subclass; \
-             falling back to _Podroid_NSOrderedSet.",
+             falling back to _PomeHLE_NSOrderedSet.",
             this
         );
     }
-    msg_class![env; _Podroid_NSOrderedSet allocWithZone:zone]
+    msg_class![env; _PomeHLE_NSOrderedSet allocWithZone:zone]
 }
 
 + (id)orderedSet {
@@ -175,14 +175,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)initWithCoder:(id)coder {
     let class: Class = msg![env; coder class];
     let keyed_unarchiver_class: Class = msg_class![env; NSKeyedUnarchiver class];
-    let nib_archive_class: Class = msg_class![env; _Podroid_NIBArchiveDecoder class];
+    let nib_archive_class: Class = msg_class![env; _PomeHLE_NIBArchiveDecoder class];
     let objects = if env.objc.class_is_subclass_of(class, keyed_unarchiver_class) {
         ns_keyed_unarchiver::decode_current_array(env, coder)
     } else if env.objc.class_is_subclass_of(class, nib_archive_class) {
         _nib_archive_decoder::decode_current_array(env, coder)
     } else {
         log!(
-            "Warning: -[_Podroid_NSOrderedSet initWithCoder:] unsupported coder class {:?}; returning empty ordered set.",
+            "Warning: -[_PomeHLE_NSOrderedSet initWithCoder:] unsupported coder class {:?}; returning empty ordered set.",
             class
         );
         Vec::new()
@@ -206,7 +206,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         ns_keyed_archiver::encode_objects_as_uid_array(env, coder, "NS.objects", &objects);
     } else {
         log!(
-            "Warning: -[_Podroid_NSOrderedSet encodeWithCoder:] unsupported coder class {:?}",
+            "Warning: -[_PomeHLE_NSOrderedSet encodeWithCoder:] unsupported coder class {:?}",
             class
         );
     }
@@ -220,11 +220,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     if this != env.objc.get_known_class("NSMutableOrderedSet", &mut env.mem) {
         log!(
             "Warning: +[{:?} allocWithZone:] called on NSMutableOrderedSet \
-             subclass; falling back to _Podroid_NSMutableOrderedSet.",
+             subclass; falling back to _PomeHLE_NSMutableOrderedSet.",
             this
         );
     }
-    msg_class![env; _Podroid_NSMutableOrderedSet allocWithZone:zone]
+    msg_class![env; _PomeHLE_NSMutableOrderedSet allocWithZone:zone]
 }
 
 + (id)orderedSetWithCapacity:(NSUInteger)capacity {
@@ -247,7 +247,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 // Our private concrete subclass implementing the immutable variant.
-@implementation _Podroid_NSOrderedSet: NSOrderedSet
+@implementation _PomeHLE_NSOrderedSet: NSOrderedSet
 
 + (id)allocWithZone:(NSZonePtr)_zone {
     let host_object = Box::<OrderedSetHostObject>::default();
@@ -434,9 +434,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 // Our private concrete subclass implementing the mutable variant. It
-// inherits all reading methods from _Podroid_NSOrderedSet via the same
+// inherits all reading methods from _PomeHLE_NSOrderedSet via the same
 // host object layout.
-@implementation _Podroid_NSMutableOrderedSet: _Podroid_NSOrderedSet
+@implementation _PomeHLE_NSMutableOrderedSet: _PomeHLE_NSOrderedSet
 
 - (id)initWithCapacity:(NSUInteger)capacity {
     env.objc

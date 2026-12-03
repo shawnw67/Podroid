@@ -13,7 +13,7 @@ use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant}
 use crate::{msg, Environment};
 use std::time::Instant;
 
-/// Constants for classes touchHLE doesn't implement (yet), or that don't fit
+/// Constants for classes PomeHLE doesn't implement (yet), or that don't fit
 /// elsewhere.
 const CONSTANTS: ConstantExports = &[
     // `UIBackgroundTaskIdentifier`, which is an `NSUInteger`.
@@ -38,7 +38,7 @@ const CONSTANTS: ConstantExports = &[
     ("_NSFontAttributeName", HostConstant::NSString("NSFont")),
 ];
 
-/// Podroid doesn't emulate an active Guided Access session.
+/// PomeHLE doesn't emulate an active Guided Access session.
 fn UIAccessibilityIsGuidedAccessEnabled(_env: &mut Environment) -> bool {
     false
 }
@@ -217,7 +217,7 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
                 ui_touch::handle_event(env, event)
             }
             Event::AppWillResignActive => {
-                // Getting this event means touchHLE is becoming inactive, e.g.
+                // Getting this event means PomeHLE is becoming inactive, e.g.
                 // due to switching apps or the screen turning off. Rather than
                 // terminating the app (which loses unsaved progress), freeze
                 // it with audio paused until it's back in the foreground, like

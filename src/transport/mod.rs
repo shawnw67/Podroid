@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 //! Independent LAN transport. No guest pointers, callbacks or runtime access.
-//! Starting is explicit: merely loading touchHLE never opens a socket.
+//! Starting is explicit: merely loading PomeHLE never opens a socket.
 
 mod wire;
 mod worker;
@@ -208,7 +208,7 @@ impl Transport {
         let worker_status = status.clone();
         let unreliable = config.unreliable;
         std::thread::Builder::new()
-            .name("touchHLE LAN transport".into())
+            .name("PomeHLE LAN transport".into())
             .spawn(move || {
                 worker::run(config, role, receiver, sender, worker_stop, worker_status)
             })?;

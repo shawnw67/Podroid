@@ -12,7 +12,7 @@
 
 > Status: ongoing. **Inner algorithm SOLVED (2026-10-28): table permutation + PSP-identical LCG dual stream, closed-loop 0-byte diff.** Remaining blocker: save checksum F (see NEXT_STEPS.md).
 > Dates: 2026-10-27 ~ 2026-10-28
-> Method: touchHLE source instrumentation + dynamic capture + static disassembly
+> Method: PomeHLE source instrumentation + dynamic capture + static disassembly
 
 ---
 
@@ -22,7 +22,7 @@
 - beta[0] is per-save random. Closed loop: inner_decrypt(inner_encrypt(x))==x, 0-byte diff, on all 4 real saves.
 - **Game load decrypt (WLOG-verified)**: game recovers beta from ciphertext block at offset 0xDFC00 (`beta=T2[c]^T1[0]`, zero-plaintext anchor), then runs the LCG BACKWARD 229120 steps to get block-0 beta, then decrypts the whole save from block 0. Simulated full decrypt with recovered beta matches real plaintext 100.00%.
 - Tail u32 is NOT the seed (changing it leaves game beta unchanged).
-- **Original male save loads fine in touchHLE (no alert); any re-encrypted save (same plaintext, new beta) is rejected as corrupt** => the game checksums the inner ciphertext (or a function of it). tailzero + body-1-byte-flip experiments both fail => checksum covers body and tail region.
+- **Original male save loads fine in PomeHLE (no alert); any re-encrypted save (same plaintext, new beta) is rejected as corrupt** => the game checksums the inner ciphertext (or a function of it). tailzero + body-1-byte-flip experiments both fail => checksum covers body and tail region.
 - Checksum is NOT standard SHA1/MD5/SHA256 (no constants in binary, no CC_* calls logged). Algorithm F = UNKNOWN (top blocker).
 
 ---
@@ -59,7 +59,7 @@
 [WRITE]  posix write 1,483,024B -> savedata.dat
 ```
 
-**Key fact**: at CCCrypt op=1, dataIn=0x313f6000 already contains the full inner ciphertext. The game generates it before op=1, but NONE of the hookable write paths (CPU callbacks, memcpy, memmove, mem::write) captured writes to the 0x313f6000 region. Inference: game native (ObjC/C) code writes via a direct host pointer; touchHLE instrumentation cannot intercept it.
+**Key fact**: at CCCrypt op=1, dataIn=0x313f6000 already contains the full inner ciphertext. The game generates it before op=1, but NONE of the hookable write paths (CPU callbacks, memcpy, memmove, mem::write) captured writes to the 0x313f6000 region. Inference: game native (ObjC/C) code writes via a direct host pointer; PomeHLE instrumentation cannot intercept it.
 
 ---
 
@@ -126,7 +126,7 @@ Keystream[i] = plain_full[i] XOR cccrypt_plain[i] (plaintext is 99.92% zero, so 
 | run23 | memmove hook | no large memmove into 0x313f region |
 | run24 | mem::write + backtrace (0x313f region) | only pthread sched_param tail-arg writes, no ciphertext |
 
-**Conclusion**: inner ciphertext writes fully bypass touchHLE memory APIs - direct host pointer writes by game native code. touchHLE guest memory is a host Vec; the game binary is pure armv7 JIT. The only explanation: some touchHLE framework implementation (e.g. CFData/NSData bytes write) operates directly on the bytes_mut slice pointer, bypassing mem::write.
+**Conclusion**: inner ciphertext writes fully bypass PomeHLE memory APIs - direct host pointer writes by game native code. PomeHLE guest memory is a host Vec; the game binary is pure armv7 JIT. The only explanation: some PomeHLE framework implementation (e.g. CFData/NSData bytes write) operates directly on the bytes_mut slice pointer, bypassing mem::write.
 
 ---
 
@@ -142,7 +142,7 @@ Keystream[i] = plain_full[i] XOR cccrypt_plain[i] (plaintext is 99.92% zero, so 
 
 ## 8. Open problems and next-phase suggestions
 
-1. **Inner encryption write path**: intercept at touchHLE bytes_mut/slice-write level, or mprotect + SIGSEGV single-step (guest memory is a host Vec; must confirm page alignment first).
+1. **Inner encryption write path**: intercept at PomeHLE bytes_mut/slice-write level, or mprotect + SIGSEGV single-step (guest memory is a host Vec; must confirm page alignment first).
 2. **Inner PRNG algorithm**: multi-sample (seed, keystream) differential analysis is the next main attack; need at least 3 full inner-ciphertext captures with different seeds.
 3. **Binary reverse-engineering of PRNG function**: in the 1,347,838-line Thumb disassembly, locate by "period-9346 constants 0x2482/0x1241" or "loop writing to caller buffer".
 4. **Field mapping**: iOS plaintext vs PSP plaintext structural differences (version header 00010404 vs 00030707) need more controlled samples.

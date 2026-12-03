@@ -19,7 +19,7 @@ pub(crate) use p2g_wide::validate as validate_p2g_wide;
 
 pub use eagl::redraw_last_frame;
 
-use Podroid_gl_bindings::gles11::types::{GLenum, GLint, GLsizei, GLuint};
+use PomeHLE_gl_bindings::gles11::types::{GLenum, GLint, GLsizei, GLuint};
 
 use crate::mem::ConstPtr;
 
@@ -78,7 +78,7 @@ pub struct State {
     /// [eagl::sharegroup_key]), since that's what texture names belong to.
     present_texture_sizes: std::collections::HashMap<usize, eagl::PresentTextureSizes>,
     /// Errors the app hasn't retrieved with `glGetError` yet, kept for each
-    /// context while touchHLE uses it (see [without_leaving_errors]).
+    /// context while PomeHLE uses it (see [without_leaving_errors]).
     pending_errors: std::collections::HashMap<crate::objc::id, GLenum>,
     /// Last guest renderbuffer dimensions `(width, height)` allocated via
     /// `renderbufferStorage:fromDrawable:` for each `CAEAGLLayer`.
@@ -189,10 +189,10 @@ fn sync_context<'objc, 'win: 'objc>(
     Some(gles_ctx.make_current(window))
 }
 
-/// Runs `f`, which uses the current context for touchHLE's own purposes
+/// Runs `f`, which uses the current context for PomeHLE's own purposes
 /// (e.g. presenting a frame), without leaving OpenGL ES errors for the app.
 ///
-/// An app can't tell apart errors from its own calls and from touchHLE's, and
+/// An app can't tell apart errors from its own calls and from PomeHLE's, and
 /// some react to them: if presenting leaves an error (as on Huawei's OpenGL ES
 /// implementation), Resident Evil: Mercenaries VS. stops drawing its player
 /// character. So errors from `f` are discarded, and errors the app already
@@ -213,7 +213,7 @@ fn without_leaving_errors<U>(
     let own_error = take_errors(env);
     if own_error != 0 {
         log_dbg!(
-            "Discarded error {:#x} from touchHLE's own OpenGL ES use",
+            "Discarded error {:#x} from PomeHLE's own OpenGL ES use",
             own_error
         );
     }

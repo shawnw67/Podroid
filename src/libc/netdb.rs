@@ -580,7 +580,7 @@ fn resolve_host_addresses(hostname: &str, network_access: bool) -> Option<Vec<Ip
 
     let normalized = hostname.to_ascii_lowercase();
     match normalized.as_str() {
-        "localhost" | "loopback" | "touchhle" => Some(vec![
+        "localhost" | "loopback" | "pomehle" => Some(vec![
             IpAddr::V4(Ipv4Addr::LOCALHOST),
             IpAddr::V6(Ipv6Addr::LOCALHOST),
         ]),

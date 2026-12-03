@@ -152,9 +152,9 @@
         <item quantity="one">%1$d file couldn’t be read and was skipped.</item>
         <item quantity="other">%1$d files couldn’t be read and were skipped.</item>
     </plurals>
-    <string name="saved_in_folder">Saved in the touchHLE folder: %1$s</string>
+    <string name="saved_in_folder">Saved in the PomeHLE folder: %1$s</string>
     <string name="import_save_title">Import saves for “%1$s”?</string>
-    <string name="import_save_message">Choose an exported save zip. The current saves are first backed up to %1$s in the touchHLE folder, then replaced.\n\nQuit this game before importing.</string>
+    <string name="import_save_message">Choose an exported save zip. The current saves are first backed up to %1$s in the PomeHLE folder, then replaced.\n\nQuit this game before importing.</string>
     <string name="choose_file">Choose file</string>
     <string name="zip_has_no_saves">This zip has no saves in it.</string>
     <string name="zip_unreadable">Couldn’t read this file. Is it a save zip?</string>
@@ -167,16 +167,16 @@
         <item quantity="one">Imported the saves of “%1$s” (%2$d file).</item>
         <item quantity="other">Imported the saves of “%1$s” (%2$d files).</item>
     </plurals>
-    <string name="import_save_failed">Couldn’t import the saves (while %1$s): %2$s\nThe old saves are in %3$s in the touchHLE folder.</string>
+    <string name="import_save_failed">Couldn’t import the saves (while %1$s): %2$s\nThe old saves are in %3$s in the PomeHLE folder.</string>
     <string name="menu_import_psp_save">Import a PSP save</string>
     <string name="import_psp_save_title">Import a PSP save into “%1$s”?</string>
-    <string name="import_psp_save_message">Choose the PSP save folder ULJM05500, ULUS10391 or ULES01213 (in PSP/SAVEDATA; PPSSPP keeps it in its memstick folder), or the files MHP2NDG.BIN and PARAM.SFO in it. The save is converted for this version of the game. The current save is first backed up to %1$s in the touchHLE folder.\n\nQuit this game before importing.</string>
+    <string name="import_psp_save_message">Choose the PSP save folder ULJM05500, ULUS10391 or ULES01213 (in PSP/SAVEDATA; PPSSPP keeps it in its memstick folder), or the files MHP2NDG.BIN and PARAM.SFO in it. The save is converted for this version of the game. The current save is first backed up to %1$s in the PomeHLE folder.\n\nQuit this game before importing.</string>
     <string name="choose_folder">Choose folder</string>
     <string name="choose_files">Choose files</string>
     <string name="psp_save_not_found">There’s no MHP2NDG.BIN in the chosen folder.</string>
     <string name="import_psp_save_failed">Couldn’t import the PSP save: %1$s</string>
     <string name="imported_psp_save">Imported the PSP save (characters: %1$s).</string>
-    <string name="imported_psp_save_backup">Imported the PSP save (characters: %1$s). The previous save is in %2$s in the touchHLE folder.</string>
+    <string name="imported_psp_save_backup">Imported the PSP save (characters: %1$s). The previous save is in %2$s in the PomeHLE folder.</string>
     <string name="cant_move_old_save">Couldn’t move the old save %1$s</string>
 
     <!-- Updates -->
@@ -242,7 +242,7 @@
     <string name="library_no_results">No matching games.</string>
     <string name="settings_display">Display</string>
     <string name="settings_emulation">Emulation</string>
-    <string name="settings_app">Podroid</string>
+    <string name="settings_app">PomeHLE</string>
     <string name="game_settings_favorite">Favorite</string>
     <string name="game_settings_saves">Saves</string>
     <string name="game_settings_manage">Manage game</string>
@@ -264,7 +264,7 @@
     <string name="pause_screenshot">Screenshot</string>
     <string name="pause_capture_pending">Capturing game frame…</string>
     <string name="pause_capture_failed">Could not capture the game screen.</string>
-    <string name="pause_screenshot_saved">Saved to Pictures/Podroid</string>
+    <string name="pause_screenshot_saved">Saved to Pictures/PomeHLE</string>
     <string name="pause_report">Send problem log</string>
     <string name="pause_no_log">No recent log for this game.</string>
     <string name="pause_report_description">What happened? How can it be reproduced?</string>

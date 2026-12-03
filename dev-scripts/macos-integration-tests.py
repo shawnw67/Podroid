@@ -14,7 +14,7 @@ gets close enough without downloading anything:
   (the current linker drops the Thumb bit from data pointers to Thumb
   functions, which breaks TestApp's table of test functions).
 - The current linker refuses to build stub dylibs without linking libSystem,
-  so text-based stubs (.tbd files) are generated from touchHLE's symbol dump
+  so text-based stubs (.tbd files) are generated from PomeHLE's symbol dump
   instead.
 - The macOS SDK's headers stand in for the iPhone OS SDK's.
 - crt1.o isn't available, so a tiny `start` routine is used.
@@ -34,7 +34,7 @@ import subprocess
 import sys
 
 ROOT = os.getcwd()
-TOUCHHLE = os.path.join(ROOT, "target", "release", "Podroid")
+POMEHLE = os.path.join(ROOT, "target", "release", "PomeHLE")
 OUT = os.path.join(ROOT, "target", "macos-integration-tests")
 STUBS = os.path.join(OUT, "stubs")
 SOURCE = os.path.join(ROOT, "tests", "TestApp_source")
@@ -98,7 +98,7 @@ def tbd(install_name, symbols=(), classes=(), reexports=()):
             "    libraries: [ %s ]" % ", ".join("'%s'" % r for r in reexports),
         ]
     lines += ["exports:", "  - targets: [ armv7-ios ]"]
-    symbols = sorted(set(symbols)) or ["_Podroid_stub_" + re.sub(r"\W", "_", install_name)]
+    symbols = sorted(set(symbols)) or ["_PomeHLE_stub_" + re.sub(r"\W", "_", install_name)]
     lines.append("    symbols: [ %s ]" % ", ".join("'%s'" % s for s in symbols))
     if classes:
         lines.append("    objc-classes: [ %s ]" % ", ".join(sorted(set(classes))))
@@ -107,12 +107,12 @@ def tbd(install_name, symbols=(), classes=(), reexports=()):
 
 
 def make_stubs():
-    """Generate .tbd stubs for touchHLE's libraries and frameworks.
+    """Generate .tbd stubs for PomeHLE's libraries and frameworks.
     Returns the linker arguments needed to link against them."""
     shutil.rmtree(STUBS, ignore_errors=True)
     os.makedirs(STUBS)
     symbols_path = os.path.join(STUBS, "SYMBOLS.txt")
-    run([TOUCHHLE, "--dump=symbols", "--dump-file=" + symbols_path, "--headless"])
+    run([POMEHLE, "--dump=symbols", "--dump-file=" + symbols_path, "--headless"])
 
     # Same format as parsed by tests/integration.rs.
     libs = []
@@ -143,7 +143,7 @@ def make_stubs():
     link_args = ["-L" + os.path.join(STUBS, "lib"), "-F" + os.path.join(STUBS, "Frameworks")]
     for lib in libs:
         path = lib["path"]
-        if path.startswith("/.touchHLE"):
+        if path.startswith("/.PomeHLE"):
             continue  # the app picker's fake library
         name = path.rsplit("/", 1)[1]
         if path.startswith("/System/Library/Frameworks/"):
@@ -165,7 +165,7 @@ def make_stubs():
 
     # The bundled libstdc++ has no platform information, which the current
     # linker rejects, so link against a stub of it too.
-    libstdcxx = os.path.join(ROOT, "Podroid_dylibs", "libstdc++.6.0.9.dylib")
+    libstdcxx = os.path.join(ROOT, "PomeHLE_dylibs", "libstdc++.6.0.9.dylib")
     exported = run(["nm", "-arch", "armv7", "-gU", libstdcxx]).stdout.split("\n")
     with open(os.path.join(STUBS, "lib", "libstdc++.6.0.9.tbd"), "w") as f:
         f.write(tbd("/usr/lib/libstdc++.6.dylib", [l.split()[-1] for l in exported if l.strip()]))
@@ -204,14 +204,14 @@ def build_host_cxx_probe():
 
 
 def main():
-    if not os.path.exists(TOUCHHLE):
-        sys.exit("Build touchHLE first: cargo build --release")
+    if not os.path.exists(POMEHLE):
+        sys.exit("Build PomeHLE first: cargo build --release")
     os.makedirs(OUT, exist_ok=True)
     build_app(make_stubs())
     build_host_cxx_probe()
     if "--gui" in sys.argv[1:]:
-        os.execv(TOUCHHLE, [TOUCHHLE, APP])
-    result = subprocess.run([TOUCHHLE, APP, "--headless", "--args", "--cli-tests"], capture_output=True, text=True)
+        os.execv(POMEHLE, [POMEHLE, APP])
+    result = subprocess.run([POMEHLE, APP, "--headless", "--args", "--cli-tests"], capture_output=True, text=True)
     output = result.stdout + result.stderr
     summary = [l for l in output.split("\n") if l.startswith("Passed ")]
     failures = [l for l in output.split("\n") if "FAIL" in l]
@@ -224,7 +224,7 @@ def main():
     # Require the precise diagnostic, not merely an arbitrary crash.
     for mode in ("--fortify-overflow", "--fortify-unterminated", "--fortify-zero"):
         rejected = subprocess.run(
-            [TOUCHHLE, APP, "--headless", "--args", mode],
+            [POMEHLE, APP, "--headless", "--args", mode],
             capture_output=True, text=True, timeout=30,
         )
         failure = rejected.stdout + rejected.stderr
@@ -233,7 +233,7 @@ def main():
             sys.exit("Fortified guest failure check failed: " + mode + "\n" + failure[-3000:])
     print("PASS 3 fortified ARM guest rejection cases")
     exhausted = subprocess.run(
-        [TOUCHHLE, APP, "--headless", "--args", "--allocation-exhaustion"],
+        [POMEHLE, APP, "--headless", "--args", "--allocation-exhaustion"],
         capture_output=True, text=True, timeout=30,
     )
     exhaustion_output = exhausted.stdout + exhausted.stderr
@@ -242,7 +242,7 @@ def main():
         sys.exit("Guest allocation exhaustion check failed:\n" + exhaustion_output[-3000:])
     print("PASS ARM guest address-space exhaustion and reallocf release")
     exit_test = subprocess.run(
-        [TOUCHHLE, APP, "--headless", "--args", "--cxx-exit-handlers"],
+        [POMEHLE, APP, "--headless", "--args", "--cxx-exit-handlers"],
         capture_output=True, text=True, timeout=30,
     )
     exit_output = exit_test.stdout + exit_test.stderr
@@ -252,7 +252,7 @@ def main():
         sys.exit("Guest exit handler order check failed:\n" + exit_output[-3000:])
     print("PASS ARM guest C and C++ exit handler order")
     host_cxx = subprocess.run(
-        [TOUCHHLE, HOST_CXX_APP, "--headless"], capture_output=True, text=True, timeout=30,
+        [POMEHLE, HOST_CXX_APP, "--headless"], capture_output=True, text=True, timeout=30,
     )
     host_output = host_cxx.stdout + host_cxx.stderr
     host_markers = ["HOST_CXX_PROBE_OK", "HOST_EXIT_LAST", "HOST_EXIT_MIDDLE", "HOST_EXIT_FIRST"]

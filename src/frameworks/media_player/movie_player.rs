@@ -435,7 +435,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 // The full-screen view shown while a movie plays, see [Playback].
-@implementation _Podroid_MoviePlayerView: UIView
+@implementation _PomeHLE_MoviePlayerView: UIView
 
 - (())touchesEnded:(id)_touches withEvent:(id)_event {
     log!("Movie skipped by tapping");
@@ -535,7 +535,7 @@ fn start_playback(env: &mut Environment, player: id) -> bool {
         (player_view, bounds)
     } else {
         let bounds: CGRect = msg![env; window bounds];
-        let view: id = msg_class![env; _Podroid_MoviePlayerView alloc];
+        let view: id = msg_class![env; _PomeHLE_MoviePlayerView alloc];
         let view: id = msg![env; view initWithFrame:bounds];
         let black: id = msg_class![env; UIColor blackColor];
         () = msg![env; view setBackgroundColor:black];
@@ -710,7 +710,7 @@ fn update_playback(env: &mut Environment) {
     }
 
     // The audio is the clock if there is any, so that the video stays in
-    // sync with it, including when touchHLE is paused.
+    // sync with it, including when PomeHLE is paused.
     let audio_clock = playback.audio.and_then(|(source, _)| {
         let al = env
             .framework_state

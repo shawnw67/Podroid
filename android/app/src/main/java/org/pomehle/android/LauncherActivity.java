@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -92,8 +92,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * touchHLE's launcher on Android: lists the apps, imports new ones, and lets
- * the quick options be changed, then starts MainActivity (touchHLE proper,
+ * PomeHLE's launcher on Android: lists the apps, imports new ones, and lets
+ * the quick options be changed, then starts MainActivity (PomeHLE proper,
  * which runs in its own process) with the chosen app.
  *
  * This replaces the app picker (src/environment/app_picker.rs) on Android.
@@ -105,7 +105,7 @@ import org.json.JSONObject;
 public class LauncherActivity extends Activity {
     static {
         System.loadLibrary("SDL2");
-        System.loadLibrary("Podroid");
+        System.loadLibrary("PomeHLE");
     }
 
     /** See src/android_launcher.rs. */
@@ -116,13 +116,13 @@ public class LauncherActivity extends Activity {
     private static native byte[] nativeVersion();
     private static native byte[] nativeImportPspSave(byte[] file, byte[] sfo, byte[] current);
 
-    private static final String TAG = "PodroidLauncher";
+    private static final String TAG = "PomeHLELauncher";
     /// Must match NOT_SEEKABLE_ERROR in src/fs/bundle.rs.
     private static final String UNPACK_NOT_SEEKABLE = "not seekable";
-    private static final String APPS_DIR = "Podroid_apps";
-    private static final String LOG_FILE = "Podroid_log.txt";
+    private static final String APPS_DIR = "PomeHLE_apps";
+    private static final String LOG_FILE = "PomeHLE_log.txt";
     private static final String[] WALLPAPER_FILES = {
-        "Podroid_wallpaper.png", "Podroid_wallpaper.jpg", "Podroid_wallpaper.jpeg",
+        "PomeHLE_wallpaper.png", "PomeHLE_wallpaper.jpg", "PomeHLE_wallpaper.jpeg",
     };
     private static final int REQUEST_IMPORT = 1;
     private static final int REQUEST_IMPORT_SAVE = 2;
@@ -135,20 +135,20 @@ public class LauncherActivity extends Activity {
     /// The folders (in PSP/SAVEDATA) of the PSP saves that can be imported
     /// into either game: MHP2G, and Freedom Unite in North America and Europe.
     private static final String[] PSP_SAVE_FOLDERS = {"ULJM05500", "ULUS10391", "ULES01213"};
-    /// Where touchHLE keeps each app's data (see src/paths.rs), in a folder
+    /// Where PomeHLE keeps each app's data (see src/paths.rs), in a folder
     /// named after the app's bundle identifier.
-    private static final String SANDBOX_DIR = "Podroid_sandbox";
+    private static final String SANDBOX_DIR = "PomeHLE_sandbox";
     /// Saves are backed up here before importing others over them.
-    private static final String SAVE_BACKUPS_DIR = "Podroid_save_backups";
+    private static final String SAVE_BACKUPS_DIR = "PomeHLE_save_backups";
     /// Exported saves go here if the system can't ask where to save them.
-    private static final String SAVE_EXPORTS_DIR = "Podroid_save_exports";
+    private static final String SAVE_EXPORTS_DIR = "PomeHLE_save_exports";
     /// Added to exported saves, to tell which app they're for.
-    private static final String SAVE_MARKER = "Podroid_save.txt";
-    private static final String LEGACY_SAVE_MARKER = "touchHLE_save.txt";
+    private static final String SAVE_MARKER = "PomeHLE_save.txt";
+    private static final String LEGACY_SAVE_MARKER = "PomeHLE_save.txt";
 
     /// The newest release of this fork, checked for updates.
     private static final String LATEST_RELEASE_URL =
-        "https://api.github.com/repos/shawnw67/Podroid/releases/latest";
+        "https://api.github.com/repos/shawnw67/PomeHLE/releases/latest";
     private static final String PREFS = "launcher";
     private static final String PREF_CHECK_UPDATES = "checkUpdates";
     private static final String PREF_SHOW_POSTERS = "displayGamePosters";
@@ -314,7 +314,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // touchHLE may have just exited (e.g. after a crash, whose log should
+        // PomeHLE may have just exited (e.g. after a crash, whose log should
         // be pointed out) or files may have been changed elsewhere.
         if (!loading) {
             buildUi();
@@ -340,7 +340,7 @@ public class LauncherActivity extends Activity {
     // ---- Files ----
 
     private File getBaseDir() {
-        // Same as SDL_AndroidGetExternalStoragePath(), which touchHLE uses.
+        // Same as SDL_AndroidGetExternalStoragePath(), which PomeHLE uses.
         File dir = getExternalFilesDir(null);
         return dir != null ? dir : getFilesDir();
     }
@@ -427,9 +427,9 @@ public class LauncherActivity extends Activity {
         }
         posterRequest = found;
         final File dir = getPostersDir();
-        final String userAgent = "Podroid/"
+        final String userAgent = "PomeHLE/"
             + new String(nativeVersion(), StandardCharsets.UTF_8).trim()
-            + " (https://github.com/shawnw67/Podroid)";
+            + " (https://github.com/shawnw67/PomeHLE)";
         POSTER_DOWNLOADS.execute(() -> {
             for (final App app : found) {
                 if (posterRequest != found) {
@@ -513,7 +513,7 @@ public class LauncherActivity extends Activity {
         return null;
     }
 
-    /** Whether the last run of touchHLE crashed, judging by its log. */
+    /** Whether the last run of PomeHLE crashed, judging by its log. */
     private boolean lastRunCrashed() {
         byte[] tail = readFile(new File(getBaseDir(), LOG_FILE), 64 * 1024);
         if (tail == null) {
@@ -1568,10 +1568,10 @@ public class LauncherActivity extends Activity {
 
     /// Shortcuts open the launcher with this action, which starts the game
     /// straight away.
-    private static final String ACTION_PLAY = "org.podroid.android.action.PLAY";
-    private static final String EXTRA_APP_PATH = "org.podroid.android.APP_PATH";
-    private static final String EXTRA_BUNDLE_ID = "org.podroid.android.BUNDLE_ID";
-    private static final String EXTRA_APP_NAME = "org.podroid.android.APP_NAME";
+    private static final String ACTION_PLAY = "org.pomehle.android.action.PLAY";
+    private static final String EXTRA_APP_PATH = "org.pomehle.android.APP_PATH";
+    private static final String EXTRA_BUNDLE_ID = "org.pomehle.android.BUNDLE_ID";
+    private static final String EXTRA_APP_NAME = "org.pomehle.android.APP_NAME";
 
     private void addShortcut(App app) {
         Intent play = new Intent(this, LauncherActivity.class)
@@ -1641,7 +1641,7 @@ public class LauncherActivity extends Activity {
         dialog.show();
     }
 
-    private static final String PERFORMANCE_REPORT = "Podroid_performance_tests.txt";
+    private static final String PERFORMANCE_REPORT = "PomeHLE_performance_tests.txt";
 
     private void showPerformanceTests(final App app) {
         final String[] modes = {"reference", "low-resolution", "quiet-log", "low-resolution-quiet-log"};
@@ -2183,7 +2183,7 @@ public class LauncherActivity extends Activity {
      * picker (src/environment/app_picker.rs).
      */
     static class QuickOptions {
-        static final String FILE = "Podroid_quick_options.txt";
+        static final String FILE = "PomeHLE_quick_options.txt";
         static final String[] ASPECT = {null, "stretch", "fill", "integer"};
         static final String[] FILTER = {"smooth", "sharp", "pixel", "hq"};
         static final String[] ORIENTATION =
@@ -2534,7 +2534,7 @@ public class LauncherActivity extends Activity {
         int[] count = {0, 0};
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             zip.putNextEntry(new ZipEntry(SAVE_MARKER));
-            zip.write(("touchHLE save\nbundle=" + bundleId + "\n").getBytes(StandardCharsets.UTF_8));
+            zip.write(("PomeHLE save\nbundle=" + bundleId + "\n").getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
             for (String top : new String[]{"Documents", "Library"}) {
                 addToZip(zip, new File(saveDir, top), top, count);
@@ -2564,7 +2564,7 @@ public class LauncherActivity extends Activity {
         try {
             in = new FileInputStream(file);
         } catch (Exception e) {
-            // E.g. a save copied in by hand that touchHLE isn't allowed to read.
+            // E.g. a save copied in by hand that PomeHLE isn't allowed to read.
             count[1]++;
             return;
         }
@@ -2612,7 +2612,7 @@ public class LauncherActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_EXPORT_SAVE);
         } catch (ActivityNotFoundException | SecurityException e) {
-            // No system "save as" screen: save it in touchHLE's own folder.
+            // No system "save as" screen: save it in PomeHLE's own folder.
             exportSaveToFolder();
         }
     }
@@ -2928,7 +2928,7 @@ public class LauncherActivity extends Activity {
             try {
                 // The old saves are moved into the backup folder rather than
                 // copied and deleted: saves copied in by hand (e.g. with a file
-                // manager) may not be readable or deletable by touchHLE, but
+                // manager) may not be readable or deletable by PomeHLE, but
                 // its own folders can still be moved.
                 File backup = new File(new File(getBaseDir(), SAVE_BACKUPS_DIR),
                     bundleId + "_" + timestamp());
@@ -2968,7 +2968,7 @@ public class LauncherActivity extends Activity {
     }
 
     /// Where the saves are in an unpacked zip: possibly inside a single folder
-    /// (e.g. a zipped `Podroid_sandbox/<bundle id>` folder).
+    /// (e.g. a zipped `PomeHLE_sandbox/<bundle id>` folder).
     private static File saveRoot(File staging) {
         File root = staging;
         while (true) {
@@ -3142,7 +3142,7 @@ public class LauncherActivity extends Activity {
                 connection.setConnectTimeout(8000);
                 connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
-                connection.setRequestProperty("User-Agent", "touchHLE-UF");
+                connection.setRequestProperty("User-Agent", "PomeHLE-UF");
                 byte[] data;
                 try (InputStream in = connection.getInputStream()) {
                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();

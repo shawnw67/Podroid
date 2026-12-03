@@ -609,12 +609,12 @@ mod tests {
         assert_eq!(presentation_times(&samples), [0, 1, 2, 3]);
     }
 
-    /// Decode a movie given with TOUCHHLE_TEST_MOVIE, and save its 100th
+    /// Decode a movie given with POMEHLE_TEST_MOVIE, and save its 100th
     /// frame next to it as a PPM image, for checking by eye.
     #[test]
     #[ignore]
     fn test_decode_movie() {
-        let path = std::env::var("TOUCHHLE_TEST_MOVIE").unwrap();
+        let path = std::env::var("POMEHLE_TEST_MOVIE").unwrap();
         let (mut movie, audio) = MovieDecoder::new(std::fs::read(&path).unwrap()).unwrap();
         let audio = audio.unwrap();
         println!(

@@ -8,7 +8,7 @@
 //! The launcher is a normal Android activity, so it can use the whole screen
 //! at its real resolution, unlike the app picker
 //! (src/environment/app_picker.rs), which is an emulated iPhone OS app. It
-//! runs in a different process from touchHLE proper, where SDL isn't
+//! runs in a different process from PomeHLE proper, where SDL isn't
 //! initialized, so nothing here may use SDL (e.g.
 //! [crate::paths::user_data_base_path]).
 
@@ -48,7 +48,7 @@ unsafe fn new_byte_array(env: *mut JNIEnv, bytes: &[u8]) -> jbyteArray {
 /// Unpack the IPA open as `fd`, which this takes ownership of, to `dest`.
 /// Returns an error message, which is empty if it worked.
 #[no_mangle]
-pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeUnpackIpa(
+pub unsafe extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeUnpackIpa(
     env: *mut JNIEnv,
     _class: jclass,
     fd: c_int,
@@ -73,7 +73,7 @@ pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeUn
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_LauncherActivity_nativeUnpackProgress(
+pub extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeUnpackProgress(
     _env: *mut JNIEnv,
     _class: jclass,
 ) -> c_int {
@@ -83,9 +83,9 @@ pub extern "system" fn Java_org_podroid_android_LauncherActivity_nativeUnpackPro
 /// Lists the apps in `apps_dir`. Their icons are written to `icons_dir` as
 /// raw premultiplied RGBA pixels. Returns one line per app, with tab-separated
 /// fields: path, display name, icon file (or empty), icon width, icon height,
-/// bundle identifier (the name of the app's folder in `Podroid_sandbox`).
+/// bundle identifier (the name of the app's folder in `PomeHLE_sandbox`).
 #[no_mangle]
-pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeScanApps(
+pub unsafe extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeScanApps(
     env: *mut JNIEnv,
     _class: jclass,
     apps_dir: jstring,
@@ -201,7 +201,7 @@ extern "C" {
     fn AAsset_close(asset: *mut c_void);
 }
 
-/// Reads a file from the APK's assets (where touchHLE's bundled files are).
+/// Reads a file from the APK's assets (where PomeHLE's bundled files are).
 unsafe fn read_asset(manager: *mut c_void, path: &str) -> String {
     let path = CString::new(path).unwrap();
     const AASSET_MODE_BUFFER: c_int = 3;
@@ -224,7 +224,7 @@ unsafe fn read_asset(manager: *mut c_void, path: &str) -> String {
 /// The copyright, authorship and license information (`--copyright`).
 /// `assets` is the `AssetManager`.
 #[no_mangle]
-pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeCopyrightText(
+pub unsafe extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeCopyrightText(
     env: *mut JNIEnv,
     _class: jclass,
     assets: jobject,
@@ -239,7 +239,7 @@ pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeCo
 
 /// The version, as shown in the app picker.
 #[no_mangle]
-pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeVersion(
+pub unsafe extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeVersion(
     env: *mut JNIEnv,
     _class: jclass,
 ) -> jbyteArray {
@@ -266,7 +266,7 @@ unsafe fn get_byte_array(env: *mut JNIEnv, array: jbyteArray) -> Option<Vec<u8>>
 /// u32, the names of the characters in the save (UTF-8, one per line) and the
 /// new `savedata.dat`. On failure, returns 1 and an error message (UTF-8).
 #[no_mangle]
-pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeImportPspSave(
+pub unsafe extern "system" fn Java_org_pomehle_android_LauncherActivity_nativeImportPspSave(
     env: *mut JNIEnv,
     _class: jclass,
     file: jbyteArray,
@@ -297,7 +297,7 @@ pub unsafe extern "system" fn Java_org_podroid_android_LauncherActivity_nativeIm
 /// Request an audio snapshot from the game's UI thread without accessing
 /// emulated state or OpenAL from JNI.
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_MainActivity_nativeMarkAudioNoise(
+pub extern "system" fn Java_org_pomehle_android_MainActivity_nativeMarkAudioNoise(
     _env: *mut JNIEnv,
     _this: jobject,
 ) {
@@ -355,7 +355,7 @@ pub(crate) fn game_speed() -> u32 {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_MainActivity_nativeHeldGameInputState(
+pub extern "system" fn Java_org_pomehle_android_MainActivity_nativeHeldGameInputState(
     _env: *mut JNIEnv,
     _this: jobject,
 ) -> c_int {
@@ -367,7 +367,7 @@ pub extern "system" fn Java_org_podroid_android_MainActivity_nativeHeldGameInput
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_MainActivity_nativeToggleHeldGameInput(
+pub extern "system" fn Java_org_pomehle_android_MainActivity_nativeToggleHeldGameInput(
     _env: *mut JNIEnv,
     _this: jobject,
 ) -> c_int {
@@ -384,7 +384,7 @@ pub extern "system" fn Java_org_podroid_android_MainActivity_nativeToggleHeldGam
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_MainActivity_nativeClearGameInput(
+pub extern "system" fn Java_org_pomehle_android_MainActivity_nativeClearGameInput(
     _env: *mut JNIEnv,
     _this: jobject,
 ) {
@@ -395,7 +395,7 @@ pub extern "system" fn Java_org_podroid_android_MainActivity_nativeClearGameInpu
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_podroid_android_MainActivity_nativeSetGameMenu(
+pub extern "system" fn Java_org_pomehle_android_MainActivity_nativeSetGameMenu(
     _env: *mut JNIEnv,
     _this: jobject,
     paused: u8,

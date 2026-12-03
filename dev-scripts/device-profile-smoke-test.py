@@ -98,7 +98,7 @@ def build_guest(directory, binary):
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     builder.ROOT = str(ROOT)
-    builder.TOUCHHLE = str(binary)
+    builder.POMEHLE = str(binary)
     builder.OUT = str(directory)
     builder.STUBS = str(directory / "stubs")
     links = builder.make_stubs()
@@ -120,7 +120,7 @@ def build_guest(directory, binary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/Podroid")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/PomeHLE")
     parser.add_argument("--output", type=Path, default=ROOT / "target/device-profile-smoke-tests")
     parser.add_argument("--timeout", type=float, default=20)
     args = parser.parse_args()
@@ -134,7 +134,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="device-profile-smoke-") as temporary:
         directory = Path(temporary)
         # Keep all cases on the same executable despite concurrent builds.
-        snapshot = directory / "Podroid"
+        snapshot = directory / "PomeHLE"
         shutil.copy2(binary, snapshot)
         digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
         print("Binary SHA256: " + digest, flush=True)
@@ -148,7 +148,7 @@ def main():
             app.mkdir()
             shutil.copy2(guest, app / "DeviceProfileSmoke")
             metadata = {
-                "CFBundleIdentifier": "org.touchhle.device-profile-smoke." + name,
+                "CFBundleIdentifier": "org.pomehle.device-profile-smoke." + name,
                 "CFBundleExecutable": "DeviceProfileSmoke",
                 "CFBundleName": "DeviceProfileSmoke", "CFBundleVersion": "1",
                 "CFBundlePackageType": "APPL", "UIDeviceFamily": families,

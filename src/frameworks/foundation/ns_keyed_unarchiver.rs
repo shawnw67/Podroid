@@ -387,7 +387,7 @@ fn unarchive_key(env: &mut Environment, unarchiver: id, key: Uid) -> id {
     new_object
 }
 
-/// Shortcut for use by `[_Podroid_NSArray initWithCoder:]`.
+/// Shortcut for use by `[_PomeHLE_NSArray initWithCoder:]`.
 ///
 /// The objects are to be considered retained by the `Vec`.
 pub fn decode_current_array(env: &mut Environment, unarchiver: id) -> Vec<id> {
@@ -402,7 +402,7 @@ pub fn decode_current_array(env: &mut Environment, unarchiver: id) -> Vec<id> {
         .collect()
 }
 
-/// Shortcut for use by `[_Podroid_NSMutableDictionary initWithCoder:]`.
+/// Shortcut for use by `[_PomeHLE_NSMutableDictionary initWithCoder:]`.
 ///
 /// Similar to `decode_current_array`, but for dictionaries.
 /// The keys and objects are not retained!
@@ -519,7 +519,7 @@ mod keyed_string_decode_tests {
     #[test]
     fn decodes_mutable_string_from_ns_string_field() {
         // BioShock's table-cell nibs store mutable text under NS.string:
-        // https://github.com/shawnw67/Podroid/commit/1a31fab1.
+        // https://github.com/shawnw67/PomeHLE/commit/1a31fab1.
         let archived_string = Value::String("ALL 3 Player".to_owned());
         assert_eq!(
             decode_string_fields(None, archived_string.as_string()),

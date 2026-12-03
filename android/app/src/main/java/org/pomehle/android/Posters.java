@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -25,13 +25,13 @@ import org.json.JSONObject;
 /**
  * Posters for the launcher's games: box art from IGDB for the games in
  * [#IGDB] or from Wikipedia where a game has an article with one.
- * Downloaded posters are kept in Podroid_posters,
+ * Downloaded posters are kept in PomeHLE_posters,
  * and games without one are looked up again after a week.
  */
 final class Posters {
     private Posters() {}
 
-    static final String DIR = "Podroid_posters";
+    static final String DIR = "PomeHLE_posters";
     private static final int THUMBNAIL_SIZE = 450;
 
     private static final long RETRY_MS = 7L * 24 * 60 * 60 * 1000;

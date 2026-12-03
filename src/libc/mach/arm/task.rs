@@ -101,7 +101,7 @@ fn task_set_exception_ports(
 ///
 /// Per Apple's docs, returns the exception handler ports previously
 /// registered via `task_set_exception_ports` that intersect
-/// `exception_mask`. touchHLE never actually delivers exceptions via Mach
+/// `exception_mask`. PomeHLE never actually delivers exceptions via Mach
 /// ports, so from the guest's point of view no handlers are ever installed:
 /// report an empty set (masksCnt = 0) and success, which is a legitimate
 /// result for a task with no registered handlers. Chrome's crash-reporting
@@ -158,7 +158,7 @@ fn task_get_exception_ports(
 /// docs: installs `new_port` as the exception handler for `exception_mask`
 /// and returns the previously-installed ports in the `old_*` out parameters.
 ///
-/// touchHLE does not deliver guest faults via Mach ports — the underlying
+/// PomeHLE does not deliver guest faults via Mach ports — the underlying
 /// ARM emulator panics on a bad access — so we record the swap by writing
 /// zero entries to the "previous" out-arrays (signifying no prior handler
 /// was installed) and return `KERN_SUCCESS`. Mono's exception thread relies
@@ -189,7 +189,7 @@ fn task_swap_exception_ports(
     );
     // Apple's docs say `masks`, `old_handlers`, `old_behaviors`, `old_flavors`
     // are output arrays sized by `masksCnt` (in: max count, out: actual count).
-    // Since touchHLE never had a previous handler installed for any mask,
+    // Since PomeHLE never had a previous handler installed for any mask,
     // we report zero installed handlers.
     if !masks_cnt.is_null() {
         env.mem.write(masks_cnt, 0);

@@ -291,9 +291,9 @@ def main():
     os.chdir(ROOT);OUT.mkdir(parents=True,exist_ok=True)
     spec=importlib.util.spec_from_file_location('helper',ROOT/'dev-scripts/macos-integration-tests.py')
     h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
-    snapshot=OUT/'touchHLE-tested'
-    shutil.copy2(h.TOUCHHLE,snapshot)
-    h.TOUCHHLE=str(snapshot)
+    snapshot=OUT/'PomeHLE-tested'
+    shutil.copy2(h.POMEHLE,snapshot)
+    h.POMEHLE=str(snapshot)
     sources=[*sorted((ROOT/'src/frameworks/game_kit').glob('*.rs')),ROOT/'src/transport/worker.rs',ROOT/'src/transport/mod.rs',ROOT/'src/libc/dispatch.rs',ROOT/'src/frameworks/foundation/ns_url_connection.rs',ROOT/'src/frameworks/system_configuration/sc_network_reachability.rs',ROOT/'src/options.rs',ROOT/'src/frameworks/core_animation/ca_layer.rs',Path(__file__).resolve()]
     manifest={'scope':'Synthetic ARM guest; loopback TCP/UDP, not real MHP2G',
         'binary':str(snapshot),'binary_sha256':hashlib.sha256(snapshot.read_bytes()).hexdigest(),
@@ -302,14 +302,14 @@ def main():
     (OUT/'guest.m').write_text(GUEST);(OUT/'start.s').write_text(h.START_S)
     app=OUT/'GameKit.app';app.mkdir(exist_ok=True)
     with (app/'Info.plist').open('wb') as file:
-        plistlib.dump(dict(CFBundleExecutable='GameKit',CFBundleIdentifier='org.touchhle.tests.gamekit',CFBundleVersion='1.0',CFBundleName='GameKit'),file)
+        plistlib.dump(dict(CFBundleExecutable='GameKit',CFBundleIdentifier='org.pomehle.tests.gamekit',CFBundleVersion='1.0',CFBundleName='GameKit'),file)
     h.run(['clang',*h.CFLAGS,'-c',str(OUT/'start.s'),'-o',str(OUT/'start.o')])
     h.run(['clang',*h.CFLAGS,*h.OBJC_FLAGS,'-fblocks','-I'+h.SOURCE,'-c',str(OUT/'guest.m'),'-o',str(OUT/'guest.o')])
     h.run(['clang',*h.CFLAGS,'-nostartfiles','-e','start',str(OUT/'start.o'),str(OUT/'guest.o'),*links,'-o',str(app/'GameKit')])
     children=[]
     def spawn(label,mode,role,number,timeout=5000,extra=()):
         path=OUT/(label+'.log');file=path.open('w')
-        p=subprocess.Popen([h.TOUCHHLE,str(app),'--headless','--no-error-popup','--allow-network-access',
+        p=subprocess.Popen([h.POMEHLE,str(app),'--headless','--no-error-popup','--allow-network-access',
             role,*extra,'--gamekit-player-id='+f'{number:032x}','--gamekit-timeout-ms='+str(timeout),'--args',mode],stdout=file,stderr=subprocess.STDOUT)
         file.close();children.append(p);return p,path
     def wait_text(p,path,pattern,timeout=15):

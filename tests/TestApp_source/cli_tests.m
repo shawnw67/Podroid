@@ -511,7 +511,7 @@ int test_CFWriteStream_memory(void) {
 int test_CFWriteStream_file(void) {
   char path[1024];
   const char *home = getenv("HOME");
-  if (!home || snprintf(path, sizeof(path), "%s/tmp/podroid-cfstream-test",
+  if (!home || snprintf(path, sizeof(path), "%s/tmp/pomehle-cfstream-test",
                         home) >= sizeof(path))
     return -1;
   unlink(path);
@@ -1202,7 +1202,7 @@ int test_CFRunLoop_custom_mode(void) {
                            custom_mode_timer_callback, &context);
   if (!timer)
     return -1;
-  CFStringRef mode = CFStringCreateWithCString(NULL, "PodroidCustomMode",
+  CFStringRef mode = CFStringCreateWithCString(NULL, "PomeHLECustomMode",
                                                kCFStringEncodingUTF8);
   CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, mode);
   int valid = CFRunLoopTimerIsValid(timer);
@@ -1219,7 +1219,7 @@ static void *custom_mode_loop_worker(void *result) {
   CFRunLoopTimerRef timer =
       CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() - 1, 0, 0, 0,
                            custom_mode_timer_callback, &context);
-  CFStringRef mode = CFStringCreateWithCString(NULL, "PodroidCustomMode",
+  CFStringRef mode = CFStringCreateWithCString(NULL, "PomeHLECustomMode",
                                                kCFStringEncodingUTF8);
   CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, mode);
   CFRunLoopRunInMode(mode, 0, false);
@@ -7254,8 +7254,8 @@ static void test_dispatch_queue_probe(void *context) {
 }
 int test_dispatch_queue_metadata(void) {
   int key, first = 0, second = 0;
-  void *queue = dispatch_queue_create("podroid.test.queue", NULL);
-  if (!queue || strcmp(dispatch_queue_get_label(queue), "podroid.test.queue"))
+  void *queue = dispatch_queue_create("pomehle.test.queue", NULL);
+  if (!queue || strcmp(dispatch_queue_get_label(queue), "pomehle.test.queue"))
     return -1;
   dispatch_set_context(queue, &second);
   dispatch_queue_set_specific(queue, &key, &first, test_dispatch_add_one);
@@ -8109,7 +8109,7 @@ int test_close() {
 int test_dup_file_offsets(void) {
   char path[1024];
   const char *home = getenv("HOME");
-  if (!home || snprintf(path, sizeof(path), "%s/tmp/podroid_dup_test", home) >=
+  if (!home || snprintf(path, sizeof(path), "%s/tmp/pomehle_dup_test", home) >=
                    sizeof(path))
     return -1;
   int fd = open(path, O_CREAT | O_TRUNC | O_RDWR, 0600);
@@ -9699,10 +9699,10 @@ int test_NSString_stringByReplacingOccurrencesOfString() {
   // Simple replacement
   NSString *str = [NSString stringWithUTF8String:"hello world"];
   NSString *target = [NSString stringWithUTF8String:"world"];
-  NSString *replacement = [NSString stringWithUTF8String:"touchHLE"];
+  NSString *replacement = [NSString stringWithUTF8String:"PomeHLE"];
   NSString *res = [str stringByReplacingOccurrencesOfString:target
                                                  withString:replacement];
-  NSString *expected = [NSString stringWithUTF8String:"hello touchHLE"];
+  NSString *expected = [NSString stringWithUTF8String:"hello PomeHLE"];
   if (![res isEqualToString:expected]) {
     [pool drain];
     return -1;
@@ -11454,7 +11454,7 @@ int test_fcvt() {
 }
 
 #ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
-// touchHLE stores temporary files in the app's sandbox. On macOS, tmpfile()
+// PomeHLE stores temporary files in the app's sandbox. On macOS, tmpfile()
 // uses a shared directory whose contents may change independently of this test.
 static int tempfile_directory_entry_count(void) {
   const char *home = getenv("HOME");
@@ -12759,20 +12759,20 @@ int test_munmap_partial_mapping(void) {
 int test_NSUserDefaults_persistentDomain(void) {
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   NSString *domain = [[NSBundle mainBundle] bundleIdentifier];
-  NSString *key = @"PodroidPersistentDomainTest";
+  NSString *key = @"PomeHLEPersistentDomainTest";
   id previous = [[defaults objectForKey:key] retain];
-  [defaults registerDefaults:@{@"PodroidRegisteredOnlyTest" : @"fallback"}];
+  [defaults registerDefaults:@{@"PomeHLERegisteredOnlyTest" : @"fallback"}];
   [defaults setObject:@"before" forKey:key];
   NSDictionary *snapshot = [[defaults persistentDomainForName:domain] retain];
   int result = 0;
   if (![[snapshot objectForKey:key] isEqual:@"before"])
     result = 1;
-  if ([snapshot objectForKey:@"PodroidRegisteredOnlyTest"] != nil)
+  if ([snapshot objectForKey:@"PomeHLERegisteredOnlyTest"] != nil)
     result = 2;
   [defaults setObject:@"after" forKey:key];
   if (![[snapshot objectForKey:key] isEqual:@"before"])
     result = 3;
-  if ([defaults persistentDomainForName:@"PodroidMissingDomainTest"] != nil)
+  if ([defaults persistentDomainForName:@"PomeHLEMissingDomainTest"] != nil)
     result = 4;
   if ([defaults persistentDomainForName:@"NSRegistrationDomain"] != nil)
     result = 5;

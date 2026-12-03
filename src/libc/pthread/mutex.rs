@@ -304,7 +304,7 @@ const PTHREAD_PRIO_INHERIT: i32 = 1;
 ///   - `PTHREAD_PRIO_INHERIT  = 1` (priority inheritance)
 ///   - `PTHREAD_PRIO_PROTECT  = 2` (priority protection / ceiling)
 ///
-/// touchHLE is single-process and runs on the host scheduler; priority
+/// PomeHLE is single-process and runs on the host scheduler; priority
 /// boosts are not user-observable. We therefore validate the protocol
 /// argument like Apple does and treat the setting as a no-op, returning
 /// `0` on success and `EINVAL` for unknown protocols. See

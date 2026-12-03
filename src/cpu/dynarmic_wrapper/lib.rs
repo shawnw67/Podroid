@@ -6,29 +6,29 @@
 //! This is separated out into its own package so that we can avoid rebuilding
 //! dynarmic more often than necessary, and to improve build-time parallelism.
 
-// Allow the crate to have a non-snake-case name (touchHLE).
+// Allow the crate to have a non-snake-case name (PomeHLE).
 // This also allows items in the crate to have non-snake-case names.
 #![allow(non_snake_case)]
 
 /// Opaque type from C
 #[allow(non_camel_case_types)]
-pub type Podroid_DynarmicWrapper = std::ffi::c_void;
+pub type PomeHLE_DynarmicWrapper = std::ffi::c_void;
 /// Opaque type from Rust (this is the `Mem` type from the main crate, but
 /// `c_void` is used here to avoid depending on it directly)
 #[allow(non_camel_case_types)]
-pub type Podroid_Mem = std::ffi::c_void;
+pub type PomeHLE_Mem = std::ffi::c_void;
 
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Debug)]
-pub struct Podroid_DynarmicContext {
+pub struct PomeHLE_DynarmicContext {
     pub regs: [u32; 16],
     pub extregs: [u32; 64],
     pub cpsr: u32,
     pub fpscr: u32,
 }
 
-impl Default for Podroid_DynarmicContext {
+impl Default for PomeHLE_DynarmicContext {
     fn default() -> Self {
         Self {
             regs: [0; 16],
@@ -39,7 +39,7 @@ impl Default for Podroid_DynarmicContext {
     }
 }
 
-impl Podroid_DynarmicContext {
+impl PomeHLE_DynarmicContext {
     pub fn new() -> Self {
         Self::default()
     }
@@ -49,32 +49,32 @@ type VAddr = u32;
 // Import functions from lib.cpp, see build.rs. Note that lib.cpp depends on
 // some functions being exported from Rust, but those are in the main crate.
 extern "C" {
-    pub fn Podroid_DynarmicWrapper_new(
+    pub fn PomeHLE_DynarmicWrapper_new(
         dynamic_memory_access_ptr: *mut std::ffi::c_void,
         null_page_count: usize,
         processor_id: usize,
         fastmem: bool,
-    ) -> *mut Podroid_DynarmicWrapper;
-    pub fn Podroid_DynarmicWrapper_delete(cpu: *mut Podroid_DynarmicWrapper);
-    pub fn Podroid_DynarmicWrapper_set_thread_id(cpu: *mut Podroid_DynarmicWrapper, thread_id: u32);
-    pub fn Podroid_DynarmicWrapper_regs_const(cpu: *const Podroid_DynarmicWrapper) -> *const u32;
-    pub fn Podroid_DynarmicWrapper_regs_mut(cpu: *mut Podroid_DynarmicWrapper) -> *mut u32;
-    pub fn Podroid_DynarmicWrapper_cpsr(cpu: *const Podroid_DynarmicWrapper) -> u32;
-    pub fn Podroid_DynarmicWrapper_set_cpsr(cpu: *mut Podroid_DynarmicWrapper, cpsr: u32);
-    pub fn Podroid_DynarmicWrapper_fpscr(cpu: *const Podroid_DynarmicWrapper) -> u32;
-    pub fn Podroid_DynarmicWrapper_set_fpscr(cpu: *mut Podroid_DynarmicWrapper, fpscr: u32);
-    pub fn Podroid_DynarmicWrapper_swap_context(
-        cpu: *mut Podroid_DynarmicWrapper,
-        context: *mut Podroid_DynarmicContext,
+    ) -> *mut PomeHLE_DynarmicWrapper;
+    pub fn PomeHLE_DynarmicWrapper_delete(cpu: *mut PomeHLE_DynarmicWrapper);
+    pub fn PomeHLE_DynarmicWrapper_set_thread_id(cpu: *mut PomeHLE_DynarmicWrapper, thread_id: u32);
+    pub fn PomeHLE_DynarmicWrapper_regs_const(cpu: *const PomeHLE_DynarmicWrapper) -> *const u32;
+    pub fn PomeHLE_DynarmicWrapper_regs_mut(cpu: *mut PomeHLE_DynarmicWrapper) -> *mut u32;
+    pub fn PomeHLE_DynarmicWrapper_cpsr(cpu: *const PomeHLE_DynarmicWrapper) -> u32;
+    pub fn PomeHLE_DynarmicWrapper_set_cpsr(cpu: *mut PomeHLE_DynarmicWrapper, cpsr: u32);
+    pub fn PomeHLE_DynarmicWrapper_fpscr(cpu: *const PomeHLE_DynarmicWrapper) -> u32;
+    pub fn PomeHLE_DynarmicWrapper_set_fpscr(cpu: *mut PomeHLE_DynarmicWrapper, fpscr: u32);
+    pub fn PomeHLE_DynarmicWrapper_swap_context(
+        cpu: *mut PomeHLE_DynarmicWrapper,
+        context: *mut PomeHLE_DynarmicContext,
     );
-    pub fn Podroid_DynarmicWrapper_invalidate_cache_range(
-        cpu: *mut Podroid_DynarmicWrapper,
+    pub fn PomeHLE_DynarmicWrapper_invalidate_cache_range(
+        cpu: *mut PomeHLE_DynarmicWrapper,
         start: VAddr,
         size: u32,
     );
-    pub fn Podroid_DynarmicWrapper_run_or_step(
-        cpu: *mut Podroid_DynarmicWrapper,
-        mem: *mut Podroid_Mem,
+    pub fn PomeHLE_DynarmicWrapper_run_or_step(
+        cpu: *mut PomeHLE_DynarmicWrapper,
+        mem: *mut PomeHLE_Mem,
         ticks: Option<&mut u64>,
     ) -> i32;
 

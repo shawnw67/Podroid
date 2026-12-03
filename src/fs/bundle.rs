@@ -332,7 +332,7 @@ mod unpack_tests {
 
     #[test]
     fn unpacks_bundle_files_only_and_replaces_old_bundle() {
-        let dir = std::env::temp_dir().join(format!("podroid-unpack-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pomehle-unpack-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ipa_path = dir.join("test.ipa");
         let mut zip = ZipWriter::new(File::create(&ipa_path).unwrap());

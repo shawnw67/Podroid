@@ -10,7 +10,7 @@
 
 // Match OpenAL capture's NULL device selection, without opening that device.
 // Availability is independent of microphone permission and capture success.
-bool touchhle_macos_input_available(void) {
+bool pomehle_macos_input_available(void) {
   AudioObjectPropertyAddress address = {
       kAudioHardwarePropertyDefaultInputDevice,
       kAudioObjectPropertyScopeGlobal,

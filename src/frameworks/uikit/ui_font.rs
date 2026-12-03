@@ -128,7 +128,7 @@ pub fn is_uifont(env: &mut Environment, obj: crate::objc::id) -> bool {
     obj_class == class || env.objc.class_is_subclass_of(obj_class, class)
 }
 
-/// Select the font used for a particular string, applying touchHLE's built-in
+/// Select the font used for a particular string, applying PomeHLE's built-in
 /// Unicode fallbacks when the requested font cannot map the text.
 pub fn font_for_text(env: &mut Environment, obj: id, text: &str) -> Option<Font> {
     if !is_uifont(env, obj) {
@@ -211,7 +211,7 @@ enum FontFace {
 }
 
 /// Resolve legacy iOS font names used by the Chinese-text compatibility fix.
-/// These CJK/Unicode aliases are routed to touchHLE's Simplified Chinese
+/// These CJK/Unicode aliases are routed to PomeHLE's Simplified Chinese
 /// fallback; other names keep the existing built-in font substitutions. This
 /// shared mapping keeps UIKit, Core Text, and Core Graphics on the same font
 /// data and Unicode cmap.

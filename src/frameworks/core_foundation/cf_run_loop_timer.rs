@@ -70,7 +70,7 @@ fn CFRunLoopTimerCreate(
         MutVoidPtr::null()
     };
 
-    let target: id = msg_class![env; _Podroid_CFTimerTarget alloc];
+    let target: id = msg_class![env; _PomeHLE_CFTimerTarget alloc];
     let target: id = msg![env; target initWithCallout:callout info:info];
 
     let selector = env.objc.lookup_selector("timerFireMethod:").unwrap();
@@ -183,20 +183,20 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFRunLoopTimerGetOrder(_)),
 ];
 
-/// Belongs to _Podroid_CFTimerTarget
+/// Belongs to _PomeHLE_CFTimerTarget
 struct CFTimerTargetHostObject {
     callout: GuestFunction,
     info: MutVoidPtr,
 }
 impl HostObject for CFTimerTargetHostObject {}
 
-/// _Podroid_CFTimerTarget serves as a convenience
+/// _PomeHLE_CFTimerTarget serves as a convenience
 /// object for performing a callout from a timer.
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_CFTimerTarget: NSObject
+@implementation _PomeHLE_CFTimerTarget: NSObject
 
 + (id)allocWithZone:(NSZonePtr)_zone {
     let host_object = Box::new(CFTimerTargetHostObject {

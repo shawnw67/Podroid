@@ -5,7 +5,7 @@ set -e
 SRC=../src/frameworks/game_controller.rs
 {
   echo '// Verbatim excerpt of src/frameworks/game_controller.rs (lines 392–400 and'
-  echo '// 414–424 at the commit this video was made from). UFtouchHLE source is MPL-2.0.'
+  echo '// 414–424 at the commit this video was made from). PomeHLE source is MPL-2.0.'
   echo '// Regenerate with scripts/extract-code.sh after the file changes.'
   echo 'export const codeExcerpt = String.raw`'
   sed -n 392,400p "$SRC"

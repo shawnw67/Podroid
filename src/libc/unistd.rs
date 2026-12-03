@@ -40,7 +40,7 @@ fn sleep(env: &mut Environment, seconds: u32) -> u32 {
     env.sleep(Duration::from_secs(seconds.into()));
     // sleep() returns the amount of time remaining that should have been slept,
     // but wasn't, if the thread was woken up early by a signal.
-    // touchHLE never does that currently, so 0 is always correct here.
+    // PomeHLE never does that currently, so 0 is always correct here.
     0
 }
 
@@ -57,7 +57,7 @@ type gid_t = u32;
 type uid_t = u32;
 
 pub fn getpid(_env: &mut Environment) -> pid_t {
-    // Not a real value, since touchHLE only simulates a single process.
+    // Not a real value, since PomeHLE only simulates a single process.
     // PID 0 would be init, which is a bit unrealistic, so let's go with 1.
     1
 }
@@ -150,7 +150,7 @@ pub(super) fn unlink(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
 
 fn gethostname(env: &mut Environment, name: MutPtr<u8>, namelen: GuestUSize) -> i32 {
     // TODO: define unique hostname once networking is supported
-    let hostname = "touchHLE";
+    let hostname = "PomeHLE";
     let len: GuestUSize = hostname.len().try_into().unwrap();
     // TODO: check against HOST_NAME_MAX
     assert!(namelen > len);
@@ -199,7 +199,7 @@ fn sysconf(_env: &mut Environment, name: i32) -> i32 {
 }
 
 fn alarm(_env: &mut Environment, seconds: u32) -> u32 {
-    // touchHLE does not currently deliver Unix signals. These games use alarm
+    // PomeHLE does not currently deliver Unix signals. These games use alarm
     // only around best-effort network/service checks, so accepting/cancelling
     // it without a pending signal matches the non-blocking path they need.
     log_dbg!("alarm({seconds}) -> 0 (signals are not emulated)");
@@ -207,7 +207,7 @@ fn alarm(_env: &mut Environment, seconds: u32) -> u32 {
 }
 
 fn chmod(env: &mut Environment, path: ConstPtr<u8>, _mode: u32) -> i32 {
-    // touchHLE guest filesystem is read-only for bundle files.
+    // PomeHLE guest filesystem is read-only for bundle files.
     // chmod is a no-op — return success to keep apps happy.
     log_dbg!(
         "chmod('{}', ...) -> 0 (stubbed)",
@@ -227,7 +227,7 @@ fn fchmod(_env: &mut Environment, _fd: i32, _mode: u32) -> i32 {
 }
 
 fn fork(env: &mut Environment) -> i32 {
-    // fork() is not supported in touchHLE — iOS does not support forking
+    // fork() is not supported in PomeHLE — iOS does not support forking
     // Return -1 and set errno to ENOSYS
     // Real iOS never allows fork(), and games calling it on-device would get
     // the same failure, so this warning is once-per-process noise reduction.
@@ -386,7 +386,7 @@ fn rmdir(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
 
 fn sbrk(env: &mut Environment, increment: GuestISize) -> GuestISize {
     // sbrk() is used by legacy malloc implementations to grow the heap.
-    // touchHLE manages guest memory separately — return -1 to signal failure,
+    // PomeHLE manages guest memory separately — return -1 to signal failure,
     // causing the C runtime to fall back to mmap-based allocation.
     log_dbg!("sbrk({}) -> -1 (not supported)", increment);
     set_errno(env, ENOSYS);
@@ -425,7 +425,7 @@ fn symlink(env: &mut Environment, path1: ConstPtr<u8>, path2: ConstPtr<u8>) -> i
 
 /// `sync()` — Darwin man 2: "The `sync()` function causes all
 /// information in memory that updates file systems to be scheduled for
-/// writing out to all file systems." touchHLE delegates every file
+/// writing out to all file systems." PomeHLE delegates every file
 /// write to the host kernel through ordinary `write(2)`-family calls,
 /// so the guest never has buffered data on our side that still needs to
 /// hit disk. The correct emulator-side behaviour is therefore a no-op
@@ -452,7 +452,7 @@ fn setpriority(_env: &mut Environment, _which: i32, _who: i32, _priority: i32) -
 /// > file `<sys/syscall.h>`. On error, `syscall()` returns -1 and sets
 /// > `errno` to indicate the error.
 ///
-/// In touchHLE there is no host kernel sitting beneath the guest — every
+/// In PomeHLE there is no host kernel sitting beneath the guest — every
 /// syscall would have to be intercepted at the libsystem layer. We
 /// honour the very small subset that iOS apps occasionally reach via
 /// `syscall(SYS_thread_selfid)` etc, and return `-1` with `errno = ENOSYS`
@@ -483,7 +483,7 @@ fn syscall(env: &mut Environment, number: i32, args: DotDotDot) -> i32 {
         SYS_GETGID => self::getgid(env) as i32,
         SYS_GETEGID => self::getegid(env) as i32,
         SYS_THREAD_SELFID => {
-            // Stable per-thread integer ID. touchHLE numbers threads
+            // Stable per-thread integer ID. PomeHLE numbers threads
             // from 0 upward; the kernel's thread-id space is opaque to
             // userspace, so the only contract is non-zero unique IDs.
             (env.current_thread as i32) + 1
@@ -500,7 +500,7 @@ fn syscall(env: &mut Environment, number: i32, args: DotDotDot) -> i32 {
 }
 
 // Darwin/XNU `<sys/syscall.h>` selector numbers used by the few syscalls
-// touchHLE knows how to implement directly. The full list is enormous; we
+// PomeHLE knows how to implement directly. The full list is enormous; we
 // only enumerate the ones we resolve here.
 const SYS_FORK: i32 = 2;
 

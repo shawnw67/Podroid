@@ -101,7 +101,7 @@ fn tinted_template_image(env: &mut Environment, image: id, rgb: (f32, f32, f32))
 }
 
 /// Recreate the subviews that draw a tab bar's background and items. The real
-/// UIKit draws these itself; touchHLE builds them from ordinary views.
+/// UIKit draws these itself; PomeHLE builds them from ordinary views.
 fn rebuild_tab_bar_item_views(env: &mut Environment, tab_bar: id) {
     let old_views = std::mem::take(
         &mut env

@@ -136,7 +136,7 @@ fn read_stream_body(env: &mut Environment, stream: id) -> Result<Vec<u8>, HttpEr
             () = msg![env; stream close];
             return Err(http_error(
                 -1103,
-                "The request body exceeds touchHLE's 64 MiB safety limit.",
+                "The request body exceeds PomeHLE's 64 MiB safety limit.",
             ));
         }
         body.extend_from_slice(&chunk);
@@ -192,7 +192,7 @@ pub fn request_from_objc(
         if length as usize > MAX_REQUEST_BODY_SIZE {
             return Err(http_error(
                 -1103,
-                "The request body exceeds touchHLE's 64 MiB safety limit.",
+                "The request body exceeds PomeHLE's 64 MiB safety limit.",
             ));
         }
         if length == 0 {
@@ -311,7 +311,7 @@ fn response_from_ureq(response: ureq::Response) -> HttpResult {
     if body.len() > MAX_RESPONSE_BODY_SIZE {
         return Err(http_error(
             -1103,
-            "The response exceeds touchHLE's 256 MiB safety limit.",
+            "The response exceeds PomeHLE's 256 MiB safety limit.",
         ));
     }
     Ok(HttpResponse {
@@ -419,7 +419,7 @@ pub fn send_async(request: Result<HttpRequest, HttpError>, network_access: bool)
         if active >= MAX_CONCURRENT_REQUESTS {
             let _ = sender.send(Err(http_error(
                 -1001,
-                "Too many concurrent HTTP requests are active in touchHLE.",
+                "Too many concurrent HTTP requests are active in PomeHLE.",
             )));
             return receiver;
         }
@@ -436,7 +436,7 @@ pub fn send_async(request: Result<HttpRequest, HttpError>, network_access: bool)
 
     let worker_sender = sender.clone();
     let spawn_result = std::thread::Builder::new()
-        .name("touchHLE HTTP request".to_string())
+        .name("PomeHLE HTTP request".to_string())
         .spawn(move || {
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 perform_http_request(request)

@@ -1,6 +1,6 @@
 # This file is part of mhp2g_save, which is licensed under the GNU General
 # Public License, version 3 or later; see COPYING. Unlike the rest of
-# UFtouchHLE (MPL-2.0), this crate is GPL because its PSP savedata code is
+# PomeHLE (MPL-2.0), this crate is GPL because its PSP savedata code is
 # derived from GPL projects (jpcsp, kirk-engine, psp-savedata-endecrypter).
 [package]
 name = "mhp2g_save"

@@ -1,25 +1,25 @@
-# Contributing to Podroid
+# Contributing to PomeHLE
 
 Please also read the [code of conduct](CODE_OF_CONDUCT.md).
 
-Podroid is an unofficial fork of [touchHLE](https://github.com/touchHLE/touchHLE) focused on Android. **Please report problems with Podroid here, not to touchHLE, and never submit code from this fork to touchHLE.** It doesn't accept AI-generated code, and this fork contains some.
+PomeHLE is an unofficial fork of [touchHLE](https://github.com/touchHLE/touchHLE) focused on Android. **Please report problems with PomeHLE here, not to touchHLE, and never submit code from this fork to touchHLE.** It doesn't accept AI-generated code, and this fork contains some.
 
 ## Issues
 
-Please bear in mind that many apps don't work in Podroid yet. Issues about broken apps are most useful if one of these applies:
+Please bear in mind that many apps don't work in PomeHLE yet. Issues about broken apps are most useful if one of these applies:
 
-- This specific version of the app worked in a previous version of Podroid, and you can reproduce the problem.
+- This specific version of the app worked in a previous version of PomeHLE, and you can reproduce the problem.
 - The app is partially working (e.g. it reaches the menu but the main game doesn't work). The app's splash screen (`Default.png`) showing up doesn't mean it's partially working.
 
-Please include your Podroid version, your device model and the app's version, and attach `Podroid_log.txt` if you can. Don't attach app files.
+Please include your PomeHLE version, your device model and the app's version, and attach `PomeHLE_log.txt` if you can. Don't attach app files.
 
 ## Pull requests
 
 Get the source code like this:
 
 ```
-$ git clone --recurse-submodules https://github.com/shawnw67/Podroid.git
-$ cd Podroid
+$ git clone --recurse-submodules https://github.com/shawnw67/PomeHLE.git
+$ cd PomeHLE
 ```
 
 Fork the repository on GitHub, make a branch based on `trunk`, then open a pull request against `trunk`.
@@ -44,7 +44,7 @@ Don't add app files to the repository or bundle them into builds.
 
 ### AI assistance
 
-AI assistants may be used to contribute to Podroid, with these conditions:
+AI assistants may be used to contribute to PomeHLE, with these conditions:
 
 - Say so in the pull request, and mark the commits involved (e.g. with a `Co-Authored-By` line).
 - You're responsible for what you submit: read it, understand it and test it on a real device.

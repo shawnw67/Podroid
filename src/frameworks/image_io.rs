@@ -20,7 +20,7 @@ struct ImageSource {
 impl HostObject for ImageSource {}
 pub const CLASSES: ClassExports = objc_classes! {
     (env, this, _cmd);
-    @implementation _Podroid_CGImageSource: NSObject
+    @implementation _PomeHLE_CGImageSource: NSObject
     - (())dealloc { env.objc.dealloc_object(this, &mut env.mem) }
     @end
 };
@@ -46,7 +46,7 @@ fn CGImageSourceCreateWithData(
     };
     let class = env
         .objc
-        .get_known_class("_Podroid_CGImageSource", &mut env.mem);
+        .get_known_class("_PomeHLE_CGImageSource", &mut env.mem);
     env.objc
         .alloc_object(class, Box::new(ImageSource { image }), &mut env.mem)
 }

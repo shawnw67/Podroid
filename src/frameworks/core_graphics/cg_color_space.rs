@@ -17,7 +17,7 @@ use crate::Environment;
 fn alloc_color_space(env: &mut Environment, name: &'static str) -> CGColorSpaceRef {
     let isa = env
         .objc
-        .get_known_class("_Podroid_CGColorSpace", &mut env.mem);
+        .get_known_class("_PomeHLE_CGColorSpace", &mut env.mem);
     env.objc
         .alloc_object(isa, Box::new(CGColorSpaceHostObject { name }), &mut env.mem)
 }
@@ -31,7 +31,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // CGColorSpace seems to be a CFType-based type, but in our implementation
 // those are just Objective-C types, so we need a class for it, but its name is
 // not visible anywhere.
-@implementation _Podroid_CGColorSpace: NSObject
+@implementation _PomeHLE_CGColorSpace: NSObject
 @end
 
 };
@@ -66,7 +66,7 @@ pub fn CGColorSpaceCreateWithName(env: &mut Environment, name: CFStringRef) -> C
 
     let isa = env
         .objc
-        .get_known_class("_Podroid_CGColorSpace", &mut env.mem);
+        .get_known_class("_PomeHLE_CGColorSpace", &mut env.mem);
     env.objc.alloc_object(
         isa,
         Box::new(CGColorSpaceHostObject {
@@ -81,7 +81,7 @@ pub fn CGColorSpaceCreateDeviceRGB(env: &mut Environment) -> CGColorSpaceRef {
     //       on an iPhone
     let isa = env
         .objc
-        .get_known_class("_Podroid_CGColorSpace", &mut env.mem);
+        .get_known_class("_PomeHLE_CGColorSpace", &mut env.mem);
     env.objc.alloc_object(
         isa,
         Box::new(CGColorSpaceHostObject {
@@ -94,7 +94,7 @@ pub fn CGColorSpaceCreateDeviceRGB(env: &mut Environment) -> CGColorSpaceRef {
 fn CGColorSpaceCreateDeviceGray(env: &mut Environment) -> CGColorSpaceRef {
     let isa = env
         .objc
-        .get_known_class("_Podroid_CGColorSpace", &mut env.mem);
+        .get_known_class("_PomeHLE_CGColorSpace", &mut env.mem);
     env.objc.alloc_object(
         isa,
         Box::new(CGColorSpaceHostObject {
@@ -225,7 +225,7 @@ pub fn CGColorSpaceGetNumberOfComponents(env: &mut Environment, cs: CGColorSpace
 }
 
 fn CGColorSpaceIsWideGamutRGB(_env: &mut Environment, _cs: CGColorSpaceRef) -> bool {
-    // touchHLE only models sRGB-equivalent spaces — never wide gamut.
+    // PomeHLE only models sRGB-equivalent spaces — never wide gamut.
     false
 }
 

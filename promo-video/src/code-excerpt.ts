@@ -1,5 +1,5 @@
 // Verbatim excerpt of src/frameworks/game_controller.rs (lines 392–400 and
-// 414–424 at the commit this video was made from). UFtouchHLE source is MPL-2.0.
+// 414–424 at the commit this video was made from). PomeHLE source is MPL-2.0.
 // Regenerate with scripts/extract-code.sh after the file changes.
 export const codeExcerpt = String.raw`
 @implementation GCController: NSObject

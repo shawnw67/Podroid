@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-//! touchHLE is a high-level emulator (HLE) for early iOS apps.
+//! PomeHLE is a high-level emulator (HLE) for early iOS apps.
 //!
 //! In various places, the terms "guest" and "host" are used to distinguish
 //! between the emulated application (the "guest") and the emulator itself (the
@@ -16,7 +16,7 @@
 //! - A "guest function" is emulated Arm code, usually from the app binary.
 //! - A "host function" is a Rust function that is part of this emulator.
 
-// Allow the crate to have a non-snake-case name (touchHLE).
+// Allow the crate to have a non-snake-case name (PomeHLE).
 // This also allows items in the crate to have non-snake-case names.
 #![allow(non_snake_case)]
 // The documentation for this crate is intended to include private items.
@@ -73,7 +73,7 @@ use environment::{Environment, MutexId, MutexType, ThreadId, PTHREAD_MUTEX_DEFAU
 
 use std::path::PathBuf;
 
-pub use Podroid_version::*;
+pub use PomeHLE_version::*;
 
 /// This is the true entry point on Android (SDLActivity calls it after
 /// initialization). On other platforms the true entry point is in src/bin.rs.
@@ -120,15 +120,15 @@ pub extern "C" fn SDL_main(
         })
         .collect();
     match main(args.into_iter()) {
-        Ok(_) => echo!("Podroid finished"),
-        Err(e) => echo!("Podroid errored: {e:?}"),
+        Ok(_) => echo!("PomeHLE finished"),
+        Err(e) => echo!("PomeHLE errored: {e:?}"),
     }
     0
 }
 
 const USAGE: &str = "\
 Usage:
-    Podroid [PATH] [OPTIONS]
+    PomeHLE [PATH] [OPTIONS]
 
 PATH should be a path to a .app bundle or .ipa file.
 
@@ -150,7 +150,7 @@ Special options:
 ";
 
 pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
-    echo!("Podroid {} — https://touchhle.org/", VERSION);
+    echo!("PomeHLE {} — https://github.com/shawnw67/PomeHLE", VERSION);
     if GITHUB_RUN_ID.is_some() && !branding().is_empty() {
         echo!(
             "Built from branch {:?} of {:?} by GitHub Actions workflow run {}/{}/actions/runs/{}.",
@@ -165,7 +165,7 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
 
     {
         let base_path = paths::user_data_base_path();
-        log!("Base path for Podroid files: {}", base_path.display());
+        log!("Base path for PomeHLE files: {}", base_path.display());
         paths::prepopulate_user_data_dir();
     }
 

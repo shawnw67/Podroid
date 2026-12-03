@@ -31,7 +31,7 @@ fn string_or_nil(env: &mut Environment, string: id) -> String {
     }
 }
 
-// touchHLE can't unwind guest code to a @catch block, so raising an exception
+// PomeHLE can't unwind guest code to a @catch block, so raising an exception
 // ends the app with its details. (`@throw` is handled by objc_exception_throw.)
 pub const CLASSES: ClassExports = objc_classes! {
 

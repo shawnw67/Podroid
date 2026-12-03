@@ -39,7 +39,7 @@ pub struct State {
 
 // Sizes of zero are implementation-defined. macOS will happily give you back
 // an allocation for any of these, so presumably iPhone OS does too.
-// (touchHLE's allocator will round up allocations to at least 16 bytes.)
+// (PomeHLE's allocator will round up allocations to at least 16 bytes.)
 
 fn malloc(env: &mut Environment, size: GuestUSize) -> MutVoidPtr {
     let allocation = env.mem.try_alloc(size);
@@ -1262,7 +1262,7 @@ fn mkstemp(env: &mut Environment, template: MutPtr<u8>) -> i32 {
 
     // Try a handful of randomisations before giving up, mirroring BSD libc's
     // `_gettemp` (TMP_MAX is documented as at least 308,915,776 on real
-    // systems but games never need that many — touchHLE only needs to keep
+    // systems but games never need that many — PomeHLE only needs to keep
     // making progress in the rare case of a collision).
     for _ in 0..128 {
         if fill_template_xxxxxx(env, template).is_none() {
@@ -1337,7 +1337,7 @@ fn putenv(env: &mut Environment, string: MutPtr<u8>) -> i32 {
         }
     };
     log_dbg!("putenv({:?})", s);
-    // putenv is a no-op in touchHLE — we have no real environment block.
+    // putenv is a no-op in PomeHLE — we have no real environment block.
     // Return 0 (success) so apps that call it to set e.g. timezone or locale
     // hints don't abort on the return code.
     0
@@ -1378,7 +1378,7 @@ fn seed48(env: &mut Environment, xsubi: MutPtr<u16>) -> MutPtr<u16> {
     // Reuse a static guest-side buffer for the returned `unsigned short[3]`.
     // POSIX guarantees the returned pointer is valid until the next call to
     // `seed48`/`srand48`/`lcong48`. We mirror that contract by reallocating
-    // here — touchHLE's guest allocator keeps the pointer alive until the
+    // here — PomeHLE's guest allocator keeps the pointer alive until the
     // application explicitly frees it (which it must not, per POSIX).
     let buf: MutPtr<u16> = env.mem.alloc(6).cast();
     write_xsubi(env, buf, previous);

@@ -95,7 +95,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     if handler == nil { return; }
     // Match the existing offline HTTP backend, delivering failure later.
     let block = crate::libc::dispatch::_Block_copy(env, handler.cast_const().cast());
-    let class = env.objc.get_known_class("_PodroidURLConnectionCompletion", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLEURLConnectionCompletion", &mut env.mem);
     let target = env.objc.alloc_object(class, Box::new(Completion { block }), &mut env.mem);
     let selector = env.objc.register_host_selector("complete".into(), &mut env.mem);
     let operation: id = msg_class![env; NSInvocationOperation alloc];
@@ -193,7 +193,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 @end
 
-@implementation _PodroidURLConnectionCompletion: NSObject
+@implementation _PomeHLEURLConnectionCompletion: NSObject
 
 - (id)complete {
     let block = env.objc.borrow::<Completion>(this).block;

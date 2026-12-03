@@ -156,7 +156,7 @@ def main():
     app = out / "NetworkTrace.app"; app.mkdir(exist_ok=True)
     with (app / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleExecutable="NetworkTrace",CFBundleName="NetworkTrace",
-                          CFBundleIdentifier="org.touchhle.tests.networktrace",CFBundleVersion="1.0"),file)
+                          CFBundleIdentifier="org.pomehle.tests.networktrace",CFBundleVersion="1.0"),file)
     helper.run(["clang",*helper.CFLAGS,"-c",str(out / "start.s"),"-o",str(out / "start.o")])
     helper.run(["clang",*helper.CFLAGS,*helper.OBJC_FLAGS,"-fblocks","-I"+helper.SOURCE,
                 "-c",str(out / "guest.m"),"-o",str(out / "guest.o")])
@@ -164,7 +164,7 @@ def main():
                 str(out / "guest.o"),*links,"-o",str(app / "NetworkTrace")])
 
     def run(label, options, argument="offline", success=True):
-        result = subprocess.run([helper.TOUCHHLE,str(app),"--headless","--no-error-popup",
+        result = subprocess.run([helper.POMEHLE,str(app),"--headless","--no-error-popup",
                                  *options,"--args",argument],capture_output=True,text=True,timeout=30)
         output = result.stdout + result.stderr
         (out / (label + ".log")).write_text(output)

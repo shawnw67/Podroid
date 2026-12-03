@@ -5,7 +5,7 @@
  */
 //! `NSCalendar` and `NSDateComponents`.
 //!
-//! Only the Gregorian calendar is supported, and like the rest of touchHLE's
+//! Only the Gregorian calendar is supported, and like the rest of PomeHLE's
 //! date handling, everything is in GMT (see `NSTimeZone`).
 
 use super::{ns_string, NSInteger, NSTimeInterval, NSUInteger};

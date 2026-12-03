@@ -139,9 +139,9 @@
     <plurals name="unreadable_files_skipped">
         <item quantity="other">有 %1$d 个文件没有读取权限，已跳过。</item>
     </plurals>
-    <string name="saved_in_folder">保存在 touchHLE 文件夹：%1$s</string>
+    <string name="saved_in_folder">保存在 PomeHLE 文件夹：%1$s</string>
     <string name="import_save_title">导入「%1$s」的存档？</string>
-    <string name="import_save_message">请选择一个导出的存档 zip。现有存档会先备份到 touchHLE 文件夹的 %1$s，再被替换。\n\n导入前请先退出这个游戏。</string>
+    <string name="import_save_message">请选择一个导出的存档 zip。现有存档会先备份到 PomeHLE 文件夹的 %1$s，再被替换。\n\n导入前请先退出这个游戏。</string>
     <string name="choose_file">选择文件</string>
     <string name="zip_has_no_saves">这个 zip 里没有存档文件。</string>
     <string name="zip_unreadable">无法读取这个文件，它是存档 zip 吗？</string>
@@ -153,16 +153,16 @@
     <plurals name="imported_saves">
         <item quantity="other">已导入「%1$s」的存档（%2$d 个文件）。</item>
     </plurals>
-    <string name="import_save_failed">导入存档失败（%1$s时）：%2$s\n原来的存档在 touchHLE 文件夹的 %3$s 里。</string>
+    <string name="import_save_failed">导入存档失败（%1$s时）：%2$s\n原来的存档在 PomeHLE 文件夹的 %3$s 里。</string>
     <string name="menu_import_psp_save">导入 PSP 存档</string>
     <string name="import_psp_save_title">把 PSP 存档导入「%1$s」？</string>
-    <string name="import_psp_save_message">请选择 PSP 存档文件夹 ULJM05500、ULUS10391 或 ULES01213（在 PSP/SAVEDATA 里，PPSSPP 放在它的 memstick 文件夹中），或者其中的 MHP2NDG.BIN 和 PARAM.SFO 文件。存档会被转换成这个版本的格式。现有存档会先备份到 touchHLE 文件夹的 %1$s。\n\n导入前请先退出这个游戏。</string>
+    <string name="import_psp_save_message">请选择 PSP 存档文件夹 ULJM05500、ULUS10391 或 ULES01213（在 PSP/SAVEDATA 里，PPSSPP 放在它的 memstick 文件夹中），或者其中的 MHP2NDG.BIN 和 PARAM.SFO 文件。存档会被转换成这个版本的格式。现有存档会先备份到 PomeHLE 文件夹的 %1$s。\n\n导入前请先退出这个游戏。</string>
     <string name="choose_folder">选择文件夹</string>
     <string name="choose_files">选择文件</string>
     <string name="psp_save_not_found">所选文件夹里没有 MHP2NDG.BIN。</string>
     <string name="import_psp_save_failed">导入 PSP 存档失败：%1$s</string>
     <string name="imported_psp_save">已导入 PSP 存档（角色：%1$s）。</string>
-    <string name="imported_psp_save_backup">已导入 PSP 存档（角色：%1$s）。原来的存档在 touchHLE 文件夹的 %2$s 里。</string>
+    <string name="imported_psp_save_backup">已导入 PSP 存档（角色：%1$s）。原来的存档在 PomeHLE 文件夹的 %2$s 里。</string>
     <string name="cant_move_old_save">无法移走旧存档 %1$s</string>
 
     <string name="update_banner">发现新版本 %1$s，点这里更新</string>
@@ -222,7 +222,7 @@
     <string name="library_no_results">没有找到匹配的游戏。</string>
     <string name="settings_display">显示</string>
     <string name="settings_emulation">模拟</string>
-    <string name="settings_app">Podroid</string>
+    <string name="settings_app">PomeHLE</string>
     <string name="game_settings_favorite">收藏</string>
     <string name="game_settings_saves">存档</string>
     <string name="game_settings_manage">管理游戏</string>
@@ -244,7 +244,7 @@
     <string name="pause_screenshot">截图</string>
     <string name="pause_capture_pending">正在截取游戏画面…</string>
     <string name="pause_capture_failed">无法截取游戏画面。</string>
-    <string name="pause_screenshot_saved">截图已保存到 Pictures/Podroid</string>
+    <string name="pause_screenshot_saved">截图已保存到 Pictures/PomeHLE</string>
     <string name="pause_report">发送问题日志</string>
     <string name="pause_no_log">找不到这款游戏的近期日志。</string>
     <string name="pause_report_description">发生了什么？可以怎样复现？</string>

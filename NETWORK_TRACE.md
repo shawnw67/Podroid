@@ -9,24 +9,24 @@
 ```sh
 CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release
 mkdir -p target/network-trace
-target/release/Podroid Podroid_apps/p2g.ipa \
+target/release/PomeHLE PomeHLE_apps/p2g.ipa \
   --network-trace --network-trace-limit=50000 \
   > target/network-trace/p2g-offline.log 2>&1
 ```
 
 需要对比允许联网时的实际路径，在另一次运行追加 `--allow-network-access`，并另存日志。当前 Reachability 的 link-local 快捷分支只返回固定 flags，不能证明真实 Wi-Fi、互联网或游戏服务连通。
 
-Android 可在应用数据目录的 `Podroid_options.txt` 中，为现有同名条目追加以下参数（保留原有机型等选项，避免重复条目）：
+Android 可在应用数据目录的 `PomeHLE_options.txt` 中，为现有同名条目追加以下参数（保留原有机型等选项，避免重复条目）：
 
 ```text
 jp.co.capcom.mhp2gjp: --network-trace --network-trace-limit=50000
 ```
 
-使用启动器已有的日志导出功能取得 `Podroid_log.txt`。日志也走现有控制台 / Android 日志输出路径，不新增日志文件或上传。重复启动前保存上一份日志，避免覆盖。诊断结束删除这两个选项，或使用 `--network-trace=off`；`--network-trace=on` 等价于无值开关。limit 必须为正整数，默认 50000。
+使用启动器已有的日志导出功能取得 `PomeHLE_log.txt`。日志也走现有控制台 / Android 日志输出路径，不新增日志文件或上传。重复启动前保存上一份日志，避免覆盖。诊断结束删除这两个选项，或使用 `--network-trace=off`；`--network-trace=on` 等价于无值开关。limit 必须为正整数，默认 50000。
 
 复现步骤：
 
-1. 记录 touchHLE 构建版本、IPA 版本、机型、联网开关和设备系统；从冷启动开始记录。
+1. 记录 PomeHLE 构建版本、IPA 版本、机型、联网开关和设备系统；从冷启动开始记录。
 2. 进入存档村庄，使用游戏原有入口进入在线集会所。记下点击时间、提示文字，以及是否进入等待界面。
 3. 等待约 20 秒，正常退出并保存日志。不要通过补丁跳过认证或强行推进游戏状态。
 4. 分别保留联网关闭与开启的日志；遇到崩溃也保留完整日志和寄存器 / 栈输出。

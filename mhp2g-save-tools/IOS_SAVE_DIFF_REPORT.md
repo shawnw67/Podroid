@@ -43,7 +43,7 @@
 - Simulated full decryption of the random-beta save with recovered beta matches the real plaintext **100.00%** (all 1,483,008 bytes).
 - Save tail u32 is NOT the seed: changing it (0x11223344) leaves the game's beta unchanged.
 
-## 5. Load-verification experiments (all deployed to touchHLE, reproducible)
+## 5. Load-verification experiments (all deployed to PomeHLE, reproducible)
 
 | Save | Change vs male | Game result |
 |---|---|---|
@@ -77,7 +77,7 @@
 - Outer AES-128-CBC fixed key/iv: VERIFIED (byte-identical reproduction)
 - Inner = table perm + dual LCG (params PSP-identical, table differs): VERIFIED (closed-loop 0-diff on 4 saves)
 - Game load-decrypt: beta from 0xDFC00, LCG back 229120 steps, decrypt whole save: VERIFIED (100% plaintext match)
-- Original male save loads in touchHLE; any re-encryption rejected: VERIFIED (in-game)
+- Original male save loads in PomeHLE; any re-encryption rejected: VERIFIED (in-game)
 - Checksum covers body+tail, function of inner ciphertext: VERIFIED (tailzero/body1b experiments)
 - Checksum algorithm F identified: NOT YET (blocker)
 - PSP SHA1 tail verified; iOS tail not a simple SHA1 of the file: VERIFIED

@@ -1,9 +1,9 @@
-# UFtouchHLE 宣传片
+# PomeHLE 宣传片
 
 约 90 秒的中文产品宣传片，用 Remotion（React + TypeScript）制作，所有动效由代码控制。
 
 - 输出：1920×1080 · 30 FPS · H.264 MP4
-- 合成：`UFtouchHLE-Promo-CN`（中文）、`UFtouchHLE-Promo-EN`（无中文字幕的国际版，英文文案）
+- 合成：`PomeHLE-Promo-CN`（中文）、`PomeHLE-Promo-EN`（无中文字幕的国际版，英文文案）
 - 分镜与视觉规范：[docs/STORYBOARD.md](docs/STORYBOARD.md)
 - 素材清单：[docs/ASSETS_NEEDED.md](docs/ASSETS_NEEDED.md)
 
@@ -30,19 +30,19 @@ npx remotion studio
 导出正式版：
 
 ```bash
-npx remotion render UFtouchHLE-Promo-CN out/UFtouchHLE_Promo_CN.mp4 --codec=h264 --crf=16
+npx remotion render PomeHLE-Promo-CN out/PomeHLE_Promo_CN.mp4 --codec=h264 --crf=16
 ```
 
 国际版：
 
 ```bash
-npx remotion render UFtouchHLE-Promo-EN out/UFtouchHLE_Promo_EN.mp4 --codec=h264 --crf=16
+npx remotion render PomeHLE-Promo-EN out/PomeHLE_Promo_EN.mp4 --codec=h264 --crf=16
 ```
 
 关键帧：
 
 ```bash
-npx remotion still UFtouchHLE-Promo-CN out/keyframes/t36.jpg --frame=1080
+npx remotion still PomeHLE-Promo-CN out/keyframes/t36.jpg --frame=1080
 ```
 
 字体（Inter、Noto Sans SC、JetBrains Mono，均为 OFL）在渲染时从 Google Fonts 加载，渲染需要联网。
@@ -74,8 +74,8 @@ python3 scripts/make_music.py
 ## 素材来源
 
 - Logo：仓库 `res/icon_uf.png`（v0.3.22 正式图标）。
-- Inotia 1 标题画面：维护者此前用 UFtouchHLE 在 Android 上截取的画面（`video/assets/`）。
-- 启动器与游戏录屏：维护者用 UFtouchHLE v0.3.22 在 Android 手机上录制（`public/assets/ScreenRecorder/`）。录屏有黑边的游戏按画面比例裁切（见 `src/config.ts` 的 `aspect`）。
+- Inotia 1 标题画面：维护者此前用 PomeHLE 在 Android 上截取的画面（`video/assets/`）。
+- 启动器与游戏录屏：维护者用 PomeHLE v0.3.22 在 Android 手机上录制（`public/assets/ScreenRecorder/`）。录屏有黑边的游戏按画面比例裁切（见 `src/config.ts` 的 `aspect`）。
 - 手柄画面（5d）带 bilibili 用户水印，使用前需确认授权。
 - 第 6 幕源码：仓库 `src/frameworks/game_controller.rs` 原文。
 - 早期 iPhone 与 Android 手机外框：代码绘制的简化轮廓，不含商标图像。

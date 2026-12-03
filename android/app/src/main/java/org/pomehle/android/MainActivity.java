@@ -6,7 +6,7 @@
  * Parts of this file are derived from SDL 2's Android project template, which
  * has a different license. Please see vendor/SDL/LICENSE.txt for details.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.content.Context;
 import android.content.Intent;
@@ -44,14 +44,14 @@ public class MainActivity extends SDLActivity {
     }
 
     /**
-     * The command-line arguments for touchHLE (the app path and options),
+     * The command-line arguments for PomeHLE (the app path and options),
      * set by LauncherActivity.
      */
-    public static final String EXTRA_ARGS = "org.podroid.android.ARGS";
+    public static final String EXTRA_ARGS = "org.pomehle.android.ARGS";
     /** The game's key in the launcher's library, for counting play time. */
-    public static final String EXTRA_LIBRARY_KEY = "org.podroid.android.LIBRARY_KEY";
-    static final String EXTRA_GAME_NAME = "org.podroid.android.GAME_NAME";
-    static final String EXTRA_GAME_BUNDLE = "org.podroid.android.GAME_BUNDLE";
+    public static final String EXTRA_LIBRARY_KEY = "org.pomehle.android.LIBRARY_KEY";
+    static final String EXTRA_GAME_NAME = "org.pomehle.android.GAME_NAME";
+    static final String EXTRA_GAME_BUNDLE = "org.pomehle.android.GAME_BUNDLE";
 
     private final HashSet<Long> gameControllerKeys = new HashSet<>();
     private GameMenu gameMenu;
@@ -122,7 +122,7 @@ public class MainActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         if (!hasArgs()) {
             // Started without an app (e.g. from the notification after
-            // touchHLE was closed): the launcher is where to pick one.
+            // PomeHLE was closed): the launcher is where to pick one.
             startActivity(new Intent(this, LauncherActivity.class));
             finish();
             return;
@@ -139,7 +139,7 @@ public class MainActivity extends SDLActivity {
         try {
             WifiManager wifi = (WifiManager) getApplicationContext()
                 .getSystemService(Context.WIFI_SERVICE);
-            multicastLock = wifi.createMulticastLock("touchHLE local multiplayer");
+            multicastLock = wifi.createMulticastLock("PomeHLE local multiplayer");
             multicastLock.setReferenceCounted(false);
             multicastLock.acquire();
         } catch (Throwable e) {
@@ -192,7 +192,7 @@ public class MainActivity extends SDLActivity {
         }
     }
 
-    // touchHLE's window isn't an SDL "fullscreen" window on Android (see
+    // PomeHLE's window isn't an SDL "fullscreen" window on Android (see
     // Window::new in src/window.rs for why), so SDL doesn't hide the status
     // and navigation bars. Do it here instead, the same way SDL would.
     @SuppressWarnings("deprecation")
@@ -222,7 +222,7 @@ public class MainActivity extends SDLActivity {
             updateGameMenuState(true);
         }
         hideSystemBars();
-        // Started while touchHLE is in the foreground, since Android doesn't
+        // Started while PomeHLE is in the foreground, since Android doesn't
         // allow starting foreground services from the background.
         try {
             startService(new Intent(this, KeepAliveService.class));
@@ -231,7 +231,7 @@ public class MainActivity extends SDLActivity {
         }
     }
 
-    // How long to wait for touchHLE to quit before ending the process anyway.
+    // How long to wait for PomeHLE to quit before ending the process anyway.
     // Apps normally finish saving within a second, but some never finish
     // quitting (e.g. Grand Theft Auto: Vice City), and waiting longer just
     // keeps the game on screen.
@@ -239,7 +239,7 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
-        // touchHLE pauses the game while it's in the background, so only
+        // PomeHLE pauses the game while it's in the background, so only
         // foreground time is play time.
         String key = getIntent() != null ? getIntent().getStringExtra(EXTRA_LIBRARY_KEY) : null;
         if (key != null && resumedAt != 0) {
@@ -261,10 +261,10 @@ public class MainActivity extends SDLActivity {
             nativeClearGameInput();
             nativeSetGameMenu(false, false);
         }
-        // SDLActivity tells touchHLE to quit and waits for it, which gives the
+        // SDLActivity tells PomeHLE to quit and waits for it, which gives the
         // app a chance to save (applicationWillTerminate:). The service keeps
         // the process alive meanwhile, so only stop it afterwards.
-        // But it waits without a time limit: if touchHLE never finishes (e.g.
+        // But it waits without a time limit: if PomeHLE never finishes (e.g.
         // after the app crashes while quitting), this process would stay stuck
         // and opening a game again would just show it, so end it after a while
         // regardless.
@@ -286,7 +286,7 @@ public class MainActivity extends SDLActivity {
             // Not essential.
         }
         // This activity has its own process (see AndroidManifest.xml), and
-        // touchHLE isn't made to be started twice in one process, so end it.
+        // PomeHLE isn't made to be started twice in one process, so end it.
         // Android then returns to the launcher.
         if (!isChangingConfigurations()) {
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -294,7 +294,7 @@ public class MainActivity extends SDLActivity {
     }
 
     // iPhone OS apps never run at more than 60 frames per second, and
-    // touchHLE composites the screen at 60Hz. On phones with a 90Hz, 120Hz
+    // PomeHLE composites the screen at 60Hz. On phones with a 90Hz, 120Hz
     // or 144Hz display, that makes frames take an uneven number of refreshes
     // (stutter) and wastes battery, so ask for a 60Hz display mode with the
     // same resolution, if there is one.
@@ -318,7 +318,7 @@ public class MainActivity extends SDLActivity {
             }
         } catch (Throwable e) {
             // Not essential, and this runs during startup, so never let it
-            // crash touchHLE.
+            // crash PomeHLE.
         }
     }
 
@@ -385,7 +385,7 @@ public class MainActivity extends SDLActivity {
     protected String[] getLibraries() {
         return new String[]{
             "SDL2",
-            "Podroid"
+            "PomeHLE"
         };
     }
 }

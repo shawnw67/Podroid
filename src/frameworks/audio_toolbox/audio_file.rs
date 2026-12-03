@@ -202,14 +202,14 @@ const kAudioFilePositionError: OSStatus = -40;
 const kAudioFileFileNotFoundError: OSStatus = -43;
 
 fn audiofile_soft_eof_enabled() -> bool {
-    std::env::var_os("TOUCHHLE_AUDIOFILE_SOFT_EOF").is_some()
+    std::env::var_os("POMEHLE_AUDIOFILE_SOFT_EOF").is_some()
 }
 
 /// When set, restores the legacy behaviour of substituting a two-second
 /// silent dummy `AudioFile` when the data handed to us cannot be decoded,
 /// instead of reporting a genuine error to the guest.
 fn audiofile_dummy_on_error_enabled() -> bool {
-    std::env::var_os("TOUCHHLE_AUDIOFILE_DUMMY_ON_ERROR").is_some()
+    std::env::var_os("POMEHLE_AUDIOFILE_DUMMY_ON_ERROR").is_some()
 }
 
 type AudioFilePermissions = i8;
@@ -724,7 +724,7 @@ pub fn AudioFileOpenWithCallbacks(
                 return kAudioFileUnsupportedFileTypeError;
             }
             log!(
-                "TOUCHHLE_AUDIOFILE_DUMMY_ON_ERROR: substituting a dummy \
+                "POMEHLE_AUDIOFILE_DUMMY_ON_ERROR: substituting a dummy \
                  AudioFile (2 seconds of silence) instead of an error."
             );
             create_dummy_audio_file()
@@ -1158,7 +1158,7 @@ fn read_packets(
         env.mem.write(io_num_packets, packets_read);
 
         log!(
-            "AudioFileReadPackets: TOUCHHLE_AUDIOFILE_SOFT_EOF=1,              softened EOF short read ({} < {} bytes), reporting {} packet(s) without eofErr",
+            "AudioFileReadPackets: POMEHLE_AUDIOFILE_SOFT_EOF=1,              softened EOF short read ({} < {} bytes), reporting {} packet(s) without eofErr",
             bytes_read,
             bytes_to_read,
             packets_read

@@ -452,7 +452,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         if title == nil { title = get_static_str(env, "Back"); }
         let mut button = env.objc.borrow::<UINavigationBarHostObject>(this).back_button;
         if button == nil {
-            let action = env.objc.register_host_selector("touchHLEBackButtonPressed".to_owned(), &mut env.mem);
+            let action = env.objc.register_host_selector("PomeHLEBackButtonPressed".to_owned(), &mut env.mem);
             button = msg_class![env; UIBarButtonItem alloc];
             button = msg![env; button initWithTitle:title style:0i32 target:nil action:action];
             // UIControl keeps its targets weak. Avoid a bar/item retain cycle
@@ -497,7 +497,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<UINavigationBarHostObject>(this).displayed_views.push(title_view);
 }
 
-- (())touchHLEBackButtonPressed {
+- (())PomeHLEBackButtonPressed {
     let _: id = msg![env; this popNavigationItemAnimated:true];
 }
 

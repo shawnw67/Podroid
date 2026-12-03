@@ -1351,7 +1351,7 @@ unsafe fn upload_slice<T: SafeWrite>(
 
 /// Log OpenGL ES errors in the compositor. They used to be fatal, but they
 /// don't have to be, and on Android the OpenGL ES context can be in a bad
-/// state after touchHLE returns from the background. Crashing then would lose
+/// state after PomeHLE returns from the background. Crashing then would lose
 /// the app's unsaved progress, whereas a glitch might only last one frame.
 unsafe fn warn_on_gl_error(gles: &mut dyn GLES, doing: &str) {
     let error = gles.GetError();

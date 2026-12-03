@@ -27,7 +27,7 @@ derived a different keystream and the hash check failed. The "beta recovered
 from 0xDFC00 and run backwards 229120 steps" theory was a misreading of the
 same thing; the game reads the seed from the end of the file.
 
-Verified in UFtouchHLE: the original save loads; the same save re-encrypted
+Verified in PomeHLE: the original save loads; the same save re-encrypted
 with a new seed loads; a PSP save converted to iOS loads and its characters
 show up on the character select screen; a save with one byte changed and no
 new hash is rejected.
@@ -43,6 +43,6 @@ new hash is rejected.
    the result with `mhp2g-save inspect`.
 4. Field map of the settings block 0x00..0x24 and anything else that might
    be platform-specific (e.g. PSP-only download quests).
-5. touchHLE integration (Android first): import/export of PSP saves from
+5. PomeHLE integration (Android first): import/export of PSP saves from
    the launcher via the system file picker, using the `mhp2g_save` crate,
    with automatic backups.

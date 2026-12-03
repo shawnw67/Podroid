@@ -481,7 +481,7 @@ const StationF: React.FC = () => (
       <Tag text="安卓启动器：一键「导入 PSP 存档」" size={42} color={col.mint} />
     </Place>
     <Place x={1400} y={720} at={4.2} tilt={-3} seed="f-version">
-      <Big size={104}>UFtouchHLE v0.3.25</Big>
+      <Big size={104}>PomeHLE v0.3.25</Big>
     </Place>
     <Place x={1400} y={870} at={5.0} tilt={1} seed="f-tool">
       <Tag text="转换器 mhp2g-save-tools · Rust · GPL-3.0" size={36} color={col.white} />

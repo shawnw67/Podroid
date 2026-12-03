@@ -54,7 +54,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // CGImage seems to be a CFType-based type, but in our implementation those
 // are just Objective-C types, so we need a class for it, but its name is not
 // visible anywhere.
-@implementation _Podroid_CGImage: NSObject
+@implementation _PomeHLE_CGImage: NSObject
 - (())dealloc {
     let decode = env.objc.borrow::<CGImageHostObject>(this).decode_ptr;
     if let Some(ptr) = decode { env.mem.free(ptr.cast()); }
@@ -113,7 +113,7 @@ fn from_image_with_options(
         mask: None,
         decode_ptr: None,
     });
-    let class = env.objc.get_known_class("_Podroid_CGImage", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGImage", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
 }
 

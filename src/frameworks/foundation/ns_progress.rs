@@ -8,7 +8,7 @@
 //! and update progress objects during start-up; a missing class raised
 //! `NSInvalidArgumentException` inside Unity's IL2CPP runtime, which has no
 //! unwinder here and left the game looping on the same exception. The class is
-//! bookkeeping only: touchHLE delivers network data synchronously, so there is
+//! bookkeeping only: PomeHLE delivers network data synchronously, so there is
 //! nothing to actually observe.
 use crate::objc::{
     id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,

@@ -1,12 +1,12 @@
-# Podroid code of conduct
+# PomeHLE code of conduct
 
-Podroid is an unofficial fork of [touchHLE](https://github.com/touchHLE/touchHLE). This code of conduct is based on touchHLE's.
+PomeHLE is an unofficial fork of [touchHLE](https://github.com/touchHLE/touchHLE). This code of conduct is based on touchHLE's.
 
 ## General
 
 Please be kind and respectful to others.
 
-It's especially important to value and respect others' time and energy: don't demand or expect anything to happen on any particular timescale, or even for anyone to do anything at all. Podroid is a volunteer project, and everyone here is doing this for the love of it.
+It's especially important to value and respect others' time and energy: don't demand or expect anything to happen on any particular timescale, or even for anyone to do anything at all. PomeHLE is a volunteer project, and everyone here is doing this for the love of it.
 
 Harassment, personal attacks and discrimination aren't welcome, including on the basis of race, ethnicity, nationality, religion, gender, gender identity, sexual orientation, age or disability.
 

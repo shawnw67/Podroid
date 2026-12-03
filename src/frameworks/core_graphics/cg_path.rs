@@ -335,13 +335,13 @@ pub(crate) enum PathElement {
 
 pub const CLASSES: ClassExports = objc_classes! {
     (env, this, _cmd);
-    @implementation _Podroid_CGPath: NSObject
+    @implementation _PomeHLE_CGPath: NSObject
     - (())dealloc { env.objc.dealloc_object(this, &mut env.mem) }
     @end
 };
 
 pub(crate) fn alloc_path(env: &mut Environment, path: Path) -> CFTypeRef {
-    let class = env.objc.get_known_class("_Podroid_CGPath", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CGPath", &mut env.mem);
     env.objc
         .alloc_object(class, Box::new(CGPathHostObject { path }), &mut env.mem)
 }

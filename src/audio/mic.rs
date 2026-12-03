@@ -123,10 +123,10 @@ pub fn has_microphone() -> bool {
     #[cfg(target_os = "macos")]
     {
         extern "C" {
-            fn touchhle_macos_input_available() -> bool;
+            fn pomehle_macos_input_available() -> bool;
         }
         // The bridge reads properties only; actual capture starts in start().
-        unsafe { touchhle_macos_input_available() }
+        unsafe { pomehle_macos_input_available() }
     }
     #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
     {
@@ -227,7 +227,7 @@ pub fn start() -> bool {
     // counter advancing with silence at the real-time rate.
     THREAD_ALIVE.store(true, Ordering::SeqCst);
     match std::thread::Builder::new()
-        .name("touchHLE mic capture".to_string())
+        .name("PomeHLE mic capture".to_string())
         .spawn(mic_thread)
     {
         Ok(handle) => *lock(&THREAD) = Some(handle),

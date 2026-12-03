@@ -135,7 +135,7 @@ impl Discovery {
         let worker_stop = stop.clone();
         let worker_status = status.clone();
         std::thread::Builder::new()
-            .name("touchHLE LAN discovery".into())
+            .name("PomeHLE LAN discovery".into())
             .spawn(move || {
                 // Even unwinding drops the event sender, yielding Stopped to
                 // poll.

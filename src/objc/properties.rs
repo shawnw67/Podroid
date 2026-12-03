@@ -445,14 +445,14 @@ pub fn property_getAttributes(env: &mut Environment, property: ConstVoidPtr) -> 
 /// > Returns the name of a property.
 /// > Return Value: A C string containing the property's name.
 ///
-/// `objc_property_t` is an opaque pointer; in touchHLE it points at the
+/// `objc_property_t` is an opaque pointer; in PomeHLE it points at the
 /// `property_t { name, attributes }` entry parsed from the app binary's
 /// property list (see [ClassHostObject::add_properties_from_bin]). We read
 /// the `name` field and return the guest pointer to that C string directly,
 /// matching real libobjc which returns a pointer into the property struct
 /// (the caller must NOT free it).
 ///
-/// touchHLE previously had no implementation, so dyld installed a return-0
+/// PomeHLE previously had no implementation, so dyld installed a return-0
 /// stub. Returning NULL for `property_getName` breaks reflective code such
 /// as KVC's `-dictionaryWithValuesForKeys:` and JSON/serialization helpers
 /// that enumerate a class's properties (e.g. Spy Mouse HD's ad SDK).
@@ -501,7 +501,7 @@ pub(super) struct property_t {
 unsafe impl SafeRead for property_t {}
 
 fn trace_ivar_access(message: &str) {
-    if crate::env_flag_cached!("TOUCHHLE_TRACE_IVARS")
+    if crate::env_flag_cached!("POMEHLE_TRACE_IVARS")
         && IVAR_ACCESS_DIAGNOSTICS.fetch_add(1, Ordering::Relaxed) < 96
     {
         log!("OBJC-IVAR {}", message);

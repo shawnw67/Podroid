@@ -34,7 +34,7 @@ View options:
     --keep-screen-on
     --no-keep-screen-on
         Whether to keep the screen on (prevent the screen saver, or on Android,
-        the screen turning off) while touchHLE is running, even if the app
+        the screen turning off) while PomeHLE is running, even if the app
         doesn't ask for it. The default is to keep it on on Android, and
         otherwise to let the app decide, like iPhone OS does.
 
@@ -48,7 +48,7 @@ View options:
         --landscape-left means rotate 90° counterclockwise from portrait.
         --landscape-right means rotate 90° clockwise from portrait.
 
-        Usually apps that require landscape mode will tell touchHLE about this,
+        Usually apps that require landscape mode will tell PomeHLE about this,
         and it will automatically rotate the window, but some apps neglect to
         do this. These options may be useful in that case.
 
@@ -61,7 +61,7 @@ View options:
         for apps that need it.
 
     --scale-hack=...
-        Set a scaling factor for the window. touchHLE will attempt to run the
+        Set a scaling factor for the window. PomeHLE will attempt to run the
         app with an increased internal resolution. This is a hack and there's
         no guarantee it will work correctly for all apps.
 
@@ -86,7 +86,7 @@ Device options:
         iPhone2,1 (iPhone 3GS). Legacy phone geometry defaults to iPhone1,1;
         automatic or manual device profiles can select a different model.
         Some apps refuse to run on older models, but others use
-        features touchHLE doesn't support (like OpenGL ES 2.0) on newer ones,
+        features PomeHLE doesn't support (like OpenGL ES 2.0) on newer ones,
         so only change this for apps that need it.
 
     --device-profile=auto|MACHINE
@@ -126,7 +126,7 @@ Game controller options:
         Disables mapping of analog stick input to simulated rotation of the
         device.
 
-        By default, if touchHLE detects a game controller, its analog sticks
+        By default, if PomeHLE detects a game controller, its analog sticks
         will be used for simulated accelerometer tilt controls. When this
         happens, the real accelerometer (e.g. on an Android phone), if present,
         is ignored. By setting this option, the real accelerometer can be used
@@ -134,7 +134,7 @@ Game controller options:
         that integrates both an accelerometer and a game controller, or if you
         do not want to disconnect your game controller.
 
-        Note that touchHLE does not currently support accelerometers contained
+        Note that PomeHLE does not currently support accelerometers contained
         within game controllers.
 
     --x-tilt-range=...
@@ -200,7 +200,7 @@ Game controller options:
         For example, --button-to-touch=A,470,310 will make the A button simulate
         tapping in the bottom-right corner of the screen, for a landscape game.
 
-        Except where specified in Podroid_default_options.txt, this is not used
+        Except where specified in PomeHLE_default_options.txt, this is not used
         by default. There is however a virtual cursor that is controlled by the
         right analog stick (tap/hold by pressing the stick or right shoulder
         button).
@@ -234,7 +234,7 @@ Game controller options:
         Note that this option takes precedence over any D-pad buttons defined
         with --button-to-touch.
 
-        Except where specified in Podroid_default_options.txt, this is not used
+        Except where specified in PomeHLE_default_options.txt, this is not used
         by default. There is however a virtual cursor that is controlled by the
         right analog stick (tap/hold by pressing the stick or right shoulder
         button).
@@ -253,7 +253,7 @@ Game controller options:
         stick to control a touch within a 100x100 pixel region starting at
         (10,10) on the screen.
 
-        Except where specified in Podroid_default_options.txt, this is not used
+        Except where specified in PomeHLE_default_options.txt, this is not used
         by default. There is however a virtual cursor that is controlled by the
         right analog stick (tap/hold by pressing the stick or right shoulder
         button).
@@ -297,13 +297,13 @@ Game controller options:
 
 Graphics driver options:
     --gles1=...
-        Force touchHLE to use a particular OpenGL ES 1.1 implementation.
+        Force PomeHLE to use a particular OpenGL ES 1.1 implementation.
         This may be useful for troubleshooting graphics driver issues.
 
-        --gles1=gles1_on_gl2 will use touchHLE's GLES1-on-GL2 layer.
+        --gles1=gles1_on_gl2 will use PomeHLE's GLES1-on-GL2 layer.
         --gles1=gles1_native will use native OpenGL ES 1.1.
 
-        When this option isn't in use, touchHLE will try each in order and use
+        When this option isn't in use, PomeHLE will try each in order and use
         the first one that works.
 
 Debugging options:
@@ -312,10 +312,10 @@ Debugging options:
         callbacks, rather than using the fast direct access path (page tables).
 
     --gdb=...
-        Starts touchHLE in debugging mode, listening for GDB remote serial
+        Starts PomeHLE in debugging mode, listening for GDB remote serial
         protocol connections over TCP on the specified host and port.
 
-        You can then connect to touchHLE with GDB and make use of its features
+        You can then connect to PomeHLE with GDB and make use of its features
         to inspect memory and registers, set up software breakpoints, and
         continue or step execution.
 
@@ -352,14 +352,14 @@ Other options:
         language is supported, is determined entirely by the app.
 
     --headless
-        Run in headless mode. touchHLE will not create a window, so there will
+        Run in headless mode. PomeHLE will not create a window, so there will
         be no graphical output and no input. Only useful for command-line apps.
         Implies --no-error-popup.
 
     --args
         All arguments following this option will be passed to the app (via C's
-        argc/argv) rather than processed by touchHLE. This option can't be used
-        via Podroid_options.txt or Podroid_default_options.txt.
+        argc/argv) rather than processed by PomeHLE. This option can't be used
+        via PomeHLE_options.txt or PomeHLE_default_options.txt.
 
     --audio-test=original|smooth-edges|lower-volume
         GTA Vice City sound comparisons, also in its Android long-press menu.
@@ -367,12 +367,12 @@ Other options:
         streaming queues retain the original samples. Smooth edges applies a
         2ms ramp at each end; lower volume halves the samples. Both are
         experimental comparisons, disabled on ordinary launches. A few audio
-        events append to Podroid_performance_tests.txt without enabling frame
+        events append to PomeHLE_performance_tests.txt without enabling frame
         timing. The Android game screen has a noise marker button in these
         modes. Tap immediately after hearing noise: a bounded history of up to
         192 recent source events (within 15s), current source state and the next
         3s of events append to the report. Recent uploaded PCM (at most 6s /
-        4 MiB, up to 8 captures per run) is saved under Podroid_audio_captures.
+        4 MiB, up to 8 captures per run) is saved under PomeHLE_audio_captures.
         This does not record microphone input. Capturing may briefly stall
         playback. Ordinary launches do not keep this history. Original game files and
         saved settings are never modified.
@@ -382,7 +382,7 @@ Other options:
         long-press menu. Tests use 1x scaling, sharp filtering and a 60fps cap.
         Low-resolution modes disable Retina without changing device identity.
         Quiet modes suppress only short-read warnings, not actual I/O errors.
-        Reports append every 5 seconds to Podroid_performance_tests.txt.
+        Reports append every 5 seconds to PomeHLE_performance_tests.txt.
         CPU and GL submission timings add diagnostic overhead and measure host
         wall time, not asynchronous GPU execution. Readback is part of present
         time. Use the same gameplay scene for each mode; no settings are saved.
@@ -390,13 +390,13 @@ Other options:
     --print-fps
         Logs the current framerate (FPS) to the console once per second.
         For apps that draw with UIKit or Core Graphics, this counts the frames
-        that touchHLE actually draws, which is lower than 60 when the app's
+        that PomeHLE actually draws, which is lower than 60 when the app's
         content doesn't change on every frame.
 
     --fps-limit=...
         Modify or disable the framerate (FPS) limit.
 
-        By default, touchHLE limits the framerate of an app to 60fps, because
+        By default, PomeHLE limits the framerate of an app to 60fps, because
         this is required for accurate emulation. Some apps can however run
         correctly at a higher framerate than normal.
 
@@ -434,7 +434,7 @@ Other options:
     --gamekit-auto
         Local GameKit without choosing a role: when the app looks for players,
         join a compatible room found on the LAN, or else host one (named by
-        --gamekit-room, or "Podroid") and advertise it. Requires
+        --gamekit-room, or "PomeHLE") and advertise it. Requires
         --allow-network-access. An explicit host, join or discover option
         overrides it. On by default for Monster Hunter Portable 2nd G and
         Monster Hunter Freedom Unite.
@@ -446,12 +446,12 @@ Other options:
 
     --network-trace[=on|off]
         Log observed network API calls and callback activity as [NetworkTrace]
-        JSON records in Podroid_log.txt. Off by default. Does not enable network
+        JSON records in PomeHLE_log.txt. Off by default. Does not enable network
         access or implement GameKit. Diagnostic logging may slow games down.
 
     --mhp2g-save-research
         For researching MHP2G's save format: dump the save data, the buffers
-        around its encryption and accesses to them to /tmp/touchhle_dump. Off by
+        around its encryption and accesses to them to /tmp/pomehle_dump. Off by
         default. Slows down every app, and does nothing useful on Android.
 
     --network-trace-limit=<positive integer>
@@ -459,7 +459,7 @@ Other options:
         marker. Does not enable tracing by itself.
 
     --allow-network-access
-        Allow apps running in touchHLE to access the Internet and the local network.
+        Allow apps running in PomeHLE to access the Internet and the local network.
 
     --ignore-gl-errors
         Ignore host OpenGL errors as queried by glGetError function.

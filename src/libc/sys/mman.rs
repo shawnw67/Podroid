@@ -155,7 +155,7 @@ fn mprotect(env: &mut Environment, addr: MutVoidPtr, len: GuestUSize, prot: i32)
 }
 
 /// `int mlock(const void *addr, size_t len)` — lock a region of memory
-/// so it stays resident in physical RAM. touchHLE keeps the entire
+/// so it stays resident in physical RAM. PomeHLE keeps the entire
 /// guest address space resident in the host process at all times, so
 /// there is nothing to pin: the memory is already non-pageable from the
 /// guest's perspective. Real Darwin returns 0 on success, so we report
@@ -176,7 +176,7 @@ fn mlock(env: &mut Environment, addr: ConstPtr<u8>, len: GuestUSize) -> i32 {
 }
 
 /// `int msync(void *addr, size_t len, int flags)` — synchronize a mapped
-/// region with the file that backs it. touchHLE's `mmap` copies file
+/// region with the file that backs it. PomeHLE's `mmap` copies file
 /// content into a guest allocation and never writes it back, and guest
 /// memory is not paged, so there is nothing to flush: report success as
 /// a no-op (Darwin returns 0 on success; returning -1 would make guests

@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -31,7 +31,7 @@ public final class GameReportProvider extends ContentProvider {
     private File file(Uri uri) {
         String name = uri.getLastPathSegment();
         if (uri.getPathSegments().size() != 1 || name == null
-                || !name.matches("Podroid-(log-[0-9]+\\.txt|screen-[0-9]+\\.png)")) {
+                || !name.matches("PomeHLE-(log-[0-9]+\\.txt|screen-[0-9]+\\.png)")) {
             throw new IllegalArgumentException("Unknown report attachment");
         }
         return new File(directory(getContext()), name);

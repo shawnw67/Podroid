@@ -328,7 +328,7 @@ fn mbsrtowcs(
 ///
 /// Per Apple's `mbsrtowcs_l(3)` man page (iPhoneOS man pages), identical to
 /// `mbsrtowcs()` except the conversion uses the supplied extended locale.
-/// touchHLE only models the "C" locale, so the locale argument is ignored.
+/// PomeHLE only models the "C" locale, so the locale argument is ignored.
 /// This symbol is imported by libstdc++/libc++ (`std::codecvt`), which guest
 /// C++ code hits when widening narrow strings.
 fn mbsrtowcs_l(

@@ -70,7 +70,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     if let Some(device) = env.framework_state.uikit.ui_device.current_device {
         device
     } else {
-        let new = msg_class![env; _Podroid_UIDevice_Static alloc];
+        let new = msg_class![env; _PomeHLE_UIDevice_Static alloc];
         env.framework_state.uikit.ui_device.current_device = Some(new);
         new
     }
@@ -121,7 +121,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)uniqueIdentifier {
     // Aspen Simulator returns (null) here
     // A device unique identifier must be 40 characters long
-    ns_string::get_static_str(env, "touchHLEdevice..........................")
+    ns_string::get_static_str(env, "PomeHLEdevice..........................")
 }
 
 - (bool)isMultitaskingSupported {
@@ -184,7 +184,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 // Private static implementation of UIDevice, used for the current device
-@implementation _Podroid_UIDevice_Static: UIDevice
+@implementation _PomeHLE_UIDevice_Static: UIDevice
 
 + (id)allocWithZone:(NSZonePtr)_zone {
     env.objc.alloc_static_object(

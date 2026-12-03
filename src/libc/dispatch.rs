@@ -184,7 +184,7 @@ fn dispatch_walltime(
 fn alloc_dispatch_object(env: &mut Environment) -> MutVoidPtr {
     let class = env
         .objc
-        .get_known_class("_Podroid_OS_dispatch_object", &mut env.mem);
+        .get_known_class("_PomeHLE_OS_dispatch_object", &mut env.mem);
     env.objc
         .alloc_object(class, Box::new(TrivialHostObject), &mut env.mem)
         .cast_void()
@@ -272,7 +272,7 @@ fn source_type_data_replace(env: &mut Environment) -> ConstVoidPtr {
 }
 
 fn block_class(env: &mut Environment) -> ConstVoidPtr {
-    let class = env.objc.get_known_class("_Podroid_NSBlock", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_NSBlock", &mut env.mem);
     env.libc_state.dispatch.block_class = class;
     class.cast_void().cast_const()
 }
@@ -289,7 +289,7 @@ pub type dispatch_queue_t = MutVoidPtr;
 
 pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
-@implementation _Podroid_NSBlock: NSObject
+@implementation _PomeHLE_NSBlock: NSObject
 - (id)copyWithZone:(MutVoidPtr)_zone {
     _Block_copy(env, this.cast_void().cast_const()).cast()
 }
@@ -319,7 +319,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 @end
 
-@implementation _Podroid_OS_dispatch_object: NSObject
+@implementation _PomeHLE_OS_dispatch_object: NSObject
 - (id)retain {
     this
 }

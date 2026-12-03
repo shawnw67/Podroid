@@ -1024,7 +1024,7 @@ pub const CONSTANTS: ConstantExports = &[
 // MARK: - SecureTransport (SSL)
 // =========================================================================
 //
-// XCom and other games import the SecureTransport C API directly. touchHLE
+// XCom and other games import the SecureTransport C API directly. PomeHLE
 // has no TLS implementation, so these entry points provide a valid opaque
 // context and fail connections fast instead of leaving callers stuck in a
 // handshake that can never complete.

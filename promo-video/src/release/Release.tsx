@@ -356,7 +356,7 @@ const Intro: React.FC = () => {
               alignItems: "baseline",
             }}
           >
-            UFtouchHLE
+            PomeHLE
             <span
               style={{
                 color: palette.green,
@@ -463,7 +463,7 @@ const Outro: React.FC = () => {
         style={{ width: 200, height: 200, transform: `scale(${logo}) rotate(${(1 - logo) * 25}deg)`, marginBottom: 36, filter: "drop-shadow(0 26px 50px rgba(0,0,0,0.5))" }}
       />
       <div style={{ fontFamily: fonts.latin, fontSize: 110, fontWeight: 600, color: colors.text, transform: `scale(${0.7 + 0.3 * name})`, opacity: Math.min(1, name * 2) }}>
-        UFtouchHLE <span style={{ color: palette.green }}>{VERSION}</span>
+        PomeHLE <span style={{ color: palette.green }}>{VERSION}</span>
       </div>
       <div
         style={{

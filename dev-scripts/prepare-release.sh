@@ -13,16 +13,16 @@ if [[ "$PHASE" = "--prepare-files" ]]; then
     rm -rf new_release
     mkdir new_release
 
-    cp -r ../Podroid_dylibs new_release/
-    pandoc -s new_release/Podroid_dylibs/README.md -o new_release/Podroid_dylibs/README.html
-    rm new_release/Podroid_dylibs/README.md
+    cp -r ../PomeHLE_dylibs new_release/
+    pandoc -s new_release/PomeHLE_dylibs/README.md -o new_release/PomeHLE_dylibs/README.html
+    rm new_release/PomeHLE_dylibs/README.md
 
-    cp -r ../Podroid_fonts new_release/
-    pandoc -s new_release/Podroid_fonts/README.md -o new_release/Podroid_fonts/README.html
-    rm new_release/Podroid_fonts/README.md
+    cp -r ../PomeHLE_fonts new_release/
+    pandoc -s new_release/PomeHLE_fonts/README.md -o new_release/PomeHLE_fonts/README.html
+    rm new_release/PomeHLE_fonts/README.md
 
-    mkdir new_release/Podroid_apps/
-    cp ../Podroid_apps/README.txt new_release/Podroid_apps/
+    mkdir new_release/PomeHLE_apps/
+    cp ../PomeHLE_apps/README.txt new_release/PomeHLE_apps/
 
     pandoc -s ../README.md -o new_release/README.html
 
@@ -31,8 +31,8 @@ if [[ "$PHASE" = "--prepare-files" ]]; then
     cp -r gpl-3.0.txt new_release/COPYING.txt
 
     cp ../OPTIONS_HELP.txt new_release/
-    cp ../Podroid_default_options.txt new_release/
-    cp ../Podroid_options.txt new_release/
+    cp ../PomeHLE_default_options.txt new_release/
+    cp ../PomeHLE_options.txt new_release/
 elif [[ "$PHASE" = "--create-zip-windows" || "$PHASE" = "--create-zip-macos" || "$PHASE" = "--create-zip-android" ]]; then
     shift
 
@@ -84,8 +84,8 @@ else
     echo
     echo "Usage, phase 2:"
     echo
-    echo "  ./prepare-release.sh --create-zip-macos path/to/touchHLE.dmg -o Podroid_vX.Y.Z_macOS_x86_x64.zip"
-    echo "  ./prepare-release.sh --create-zip-windows path/to/Podroid.exe -o Podroid_vX.Y.Z_Windows_x86_64.zip"
-    echo "  ./prepare-release.sh --create-zip-android path/to/touchHLE.apk -o Podroid_vX.Y.Z_Android_AArch64.zip"
+    echo "  ./prepare-release.sh --create-zip-macos path/to/PomeHLE.dmg -o PomeHLE_vX.Y.Z_macOS_x86_x64.zip"
+    echo "  ./prepare-release.sh --create-zip-windows path/to/PomeHLE.exe -o PomeHLE_vX.Y.Z_Windows_x86_64.zip"
+    echo "  ./prepare-release.sh --create-zip-android path/to/PomeHLE.apk -o PomeHLE_vX.Y.Z_Android_AArch64.zip"
     exit 1
 fi

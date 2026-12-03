@@ -5,18 +5,18 @@
  */
 //! OpenGL ES abstraction and implementations.
 //!
-//! touchHLE uses OpenGL ES for several things. OpenGL ES is part of iPhone OS's
+//! PomeHLE uses OpenGL ES for several things. OpenGL ES is part of iPhone OS's
 //! API surface and can be used by apps for rendering, so there must be an
 //! implementation of it to expose to the app. Beyond that, there are various
 //! internal uses for which any graphics API would work, but using the same one
 //! makes things simpler:
 //! - Presenting frames rendered by the app to the screen, with appropriate
 //!   rotation and scaling.
-//! - Drawing touchHLE's virtual cursor.
+//! - Drawing PomeHLE's virtual cursor.
 //! - Drawing the app's splash screen.
 //! - Compositing the app's Core Animation layers (usually for UIKit views).
 //!
-//! touchHLE's OpenGL ES implementation consists of a series of layers. This
+//! PomeHLE's OpenGL ES implementation consists of a series of layers. This
 //! module contains the layers that aren't specific to a particular use:
 //!
 //! - [gles_generic] provides an abstraction over OpenGL ES implementations.
@@ -82,12 +82,12 @@ mod gles_generic;
 pub mod present;
 pub mod util;
 pub use util::try_decode_pvrtc;
-use Podroid_gl_bindings::gl21compat as gl21compat_raw;
-use Podroid_gl_bindings::gl33core as gl33core_raw;
-pub use Podroid_gl_bindings::gles11 as gles11_raw;
-pub use Podroid_gl_bindings::gles11::types::*;
-pub use Podroid_gl_bindings::gles2 as gles2_raw;
-pub use Podroid_gl_bindings::gles30 as gles30_raw;
+use PomeHLE_gl_bindings::gl21compat as gl21compat_raw;
+use PomeHLE_gl_bindings::gl33core as gl33core_raw;
+pub use PomeHLE_gl_bindings::gles11 as gles11_raw;
+pub use PomeHLE_gl_bindings::gles11::types::*;
+pub use PomeHLE_gl_bindings::gles2 as gles2_raw;
+pub use PomeHLE_gl_bindings::gles30 as gles30_raw;
 
 use crate::environment::Environment;
 use crate::window::GLContext;
@@ -2364,7 +2364,7 @@ static TRANSLATOR_TRACE_EVENTS: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn translator_tracing_enabled() -> bool {
     // PERF: cached read-once flag; called from hot GL-translation paths.
-    crate::env_flag_cached!("TOUCHHLE_TRACE_TRANSLATOR")
+    crate::env_flag_cached!("POMEHLE_TRACE_TRANSLATOR")
 }
 
 pub(crate) fn trace_translator_event(event: String) {
@@ -2609,10 +2609,10 @@ pub fn create_gles1_ctx_no_parent_stack(
 ) -> Result<Box<dyn GLESContext>, String> {
     assert!(window.on_main_stack());
     log!("Creating an OpenGL ES 1.1 context:");
-    // Hardcoded GPU/backend pin: TOUCHHLE_FORCE_GLES1 overrides everything
+    // Hardcoded GPU/backend pin: POMEHLE_FORCE_GLES1 overrides everything
     // (CLI flag, host capability probing) so the exact backend is used even
     // when probing would pick a different one.
-    let forced = std::env::var("TOUCHHLE_FORCE_GLES1")
+    let forced = std::env::var("POMEHLE_FORCE_GLES1")
         .ok()
         .and_then(|name| GLESImplementation::from_short_name(&name).ok());
     let forced_list: [GLESImplementation; 1] = match forced {

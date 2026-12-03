@@ -16,7 +16,7 @@ pub fn main() {
         println!("cargo:rerun-if-changed=src/audio/mic_macos.c");
         cc::Build::new()
             .file("src/audio/mic_macos.c")
-            .compile("touchhle_mic_macos");
+            .compile("pomehle_mic_macos");
         println!("cargo:rustc-link-lib=framework=CoreAudio");
     }
 
@@ -44,7 +44,7 @@ pub fn main() {
     for dep in deps {
         // Exclude internal packages, they all use the same license and are
         // handled specially.
-        if dep.name.starts_with("Podroid") {
+        if dep.name.starts_with("PomeHLE") {
             continue;
         }
 

@@ -20,10 +20,10 @@
 
 - 游戏：`jp.co.capcom.mhp2gjp`，1.00.02，ARMv7；未修改 IPA 或游戏指令。
 - 两个独立工作目录：`target/mhp2g-lobby/host/` 和 `target/mhp2g-lobby/client/`。
-- 存档分别位于各目录的 `Podroid_sandbox/jp.co.capcom.mhp2gjp/Documents/savedata.dat`。原始项目存档不作为测试写入目标。
+- 存档分别位于各目录的 `PomeHLE_sandbox/jp.co.capcom.mhp2gjp/Documents/savedata.dat`。原始项目存档不作为测试写入目标。
 - 起初副本损坏，已改名 `savedata.pre-lobby-*.dat` 保留。用户提供修复后的文件，两端均已成功读取并进入村庄。下午测试为区分角色，Host 选第一角色，Client 选第二角色。用户协助将角色移到入口后，已继续完成原版匹配并视觉核对双方互见。
 - 测试 app 包仅为本地启动包装，位于各工作目录下 `P2G Lobby Host.app` / `P2G Lobby Client.app`；没有把游戏打入分发包。
-- `target/mhp2g-lobby/touchHLE-lobby-next` 是真实游戏重测用的固定二进制；其后新增的房间发现代码使用新的 Release 程序通过合成测试，不能把两者混称为同一轮实测。
+- `target/mhp2g-lobby/PomeHLE-lobby-next` 是真实游戏重测用的固定二进制；其后新增的房间发现代码使用新的 Release 程序通过合成测试，不能把两者混称为同一轮实测。
 
 ## 真实调用顺序及发现
 
@@ -73,9 +73,9 @@ Block ABI 依据：[Clang Block Implementation Specification](https://clang.llvm
 
 ```sh
 # 在两个独立工作目录中运行，分别放置存档和资源链接
-/absolute/path/to/touchHLE /absolute/path/to/p2g.ipa --allow-network-access \
+/absolute/path/to/PomeHLE /absolute/path/to/p2g.ipa --allow-network-access \
   --gamekit-host=127.0.0.1:42018 --network-trace
-/absolute/path/to/touchHLE /absolute/path/to/p2g.ipa --allow-network-access \
+/absolute/path/to/PomeHLE /absolute/path/to/p2g.ipa --allow-network-access \
   --gamekit-join=127.0.0.1:42018 --network-trace
 ```
 
@@ -84,9 +84,9 @@ Block ABI 依据：[Clang Block Implementation Specification](https://clang.llvm
 房间自动发现（新增桥接，真实游戏尚未验收）：
 
 ```sh
-touchHLE p2g.ipa --allow-network-access --gamekit-host=0.0.0.0:42018 \
+PomeHLE p2g.ipa --allow-network-access --gamekit-host=0.0.0.0:42018 \
   --gamekit-room="MHP2G LAN" --network-trace
-touchHLE p2g.ipa --allow-network-access --gamekit-discover=auto --network-trace
+PomeHLE p2g.ipa --allow-network-access --gamekit-discover=auto --network-trace
 ```
 
 - `--gamekit-room=NAME` 仅 Host 发布，默认不发布公告。公告只在真实传输监听及 Session 已就绪、准入仍开放时存在；关闭准入停止发布，原缓存按发现层 TTL 过期。

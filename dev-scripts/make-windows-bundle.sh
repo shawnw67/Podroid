@@ -1,20 +1,20 @@
 #!/bin/sh
 set -e
 
-# Bundles the touchHLE executable with the basic set of files needed for
-# touchHLE to run (the same ones found in the macOS .app bundle or Android APK).
+# Bundles the PomeHLE executable with the basic set of files needed for
+# PomeHLE to run (the same ones found in the macOS .app bundle or Android APK).
 # This does not prepare a full release.
 
 if [[ $# == 1 ]]; then
     PATH_TO_BINARY="$1"
     shift
 
-    rm -rf Podroid_windows_bundle
-    mkdir Podroid_windows_bundle
-    cp $PATH_TO_BINARY Podroid_windows_bundle/
-    cp -r ../Podroid_dylibs Podroid_windows_bundle/
-    cp -r ../Podroid_fonts Podroid_windows_bundle/
-    cp -r ../Podroid_default_options.txt Podroid_windows_bundle/
+    rm -rf PomeHLE_windows_bundle
+    mkdir PomeHLE_windows_bundle
+    cp $PATH_TO_BINARY PomeHLE_windows_bundle/
+    cp -r ../PomeHLE_dylibs PomeHLE_windows_bundle/
+    cp -r ../PomeHLE_fonts PomeHLE_windows_bundle/
+    cp -r ../PomeHLE_default_options.txt PomeHLE_windows_bundle/
 else
     echo "Incorrect usage."
     exit 1

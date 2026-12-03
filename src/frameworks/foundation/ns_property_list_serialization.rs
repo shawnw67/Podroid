@@ -271,7 +271,7 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
 
     if env.objc.class_is_subclass_of(class, dict_class) {
         let mut dict = plist::dictionary::Dictionary::new();
-        let key_vals: Vec<(id, id)> = if env.objc.get_class_name(class).starts_with("_Podroid_NS") {
+        let key_vals: Vec<(id, id)> = if env.objc.get_class_name(class).starts_with("_PomeHLE_NS") {
             let dict_host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(plist));
             let mut pairs = Vec::with_capacity(dict_host_obj.count as usize);
             for collisions in dict_host_obj.map.values() {
@@ -308,7 +308,7 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
         }
         Value::Dictionary(dict)
     } else if env.objc.class_is_subclass_of(class, arr_class) {
-        let items: Vec<id> = if env.objc.get_class_name(class).starts_with("_Podroid_NS") {
+        let items: Vec<id> = if env.objc.get_class_name(class).starts_with("_PomeHLE_NS") {
             let arr_host_obj: ArrayHostObject = std::mem::take(env.objc.borrow_mut(plist));
             let items = arr_host_obj.array.clone();
             *env.objc.borrow_mut(plist) = arr_host_obj;
@@ -326,7 +326,7 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
         Value::Array(arr)
     } else if env.objc.class_is_subclass_of(class, str_class) {
         // only our internal implementation is supported
-        assert!(env.objc.get_class_name(class).starts_with("_Podroid_NS"));
+        assert!(env.objc.get_class_name(class).starts_with("_PomeHLE_NS"));
 
         let s = ns_string::to_rust_string(env, plist);
         Value::String(s.to_string())

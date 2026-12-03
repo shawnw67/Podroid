@@ -12,7 +12,7 @@ export const RemotionRoot: React.FC = () => {
   return (
     <>
       <Composition
-        id="UFtouchHLE-Promo-CN"
+        id="PomeHLE-Promo-CN"
         component={Promo}
         durationInFrames={Math.round(TOTAL_SECONDS * FPS)}
         fps={FPS}
@@ -21,7 +21,7 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={{ lang: "zh" as const }}
       />
       <Composition
-        id="UFtouchHLE-Promo-EN"
+        id="PomeHLE-Promo-EN"
         component={Promo}
         durationInFrames={Math.round(TOTAL_SECONDS * FPS)}
         fps={FPS}
@@ -30,7 +30,7 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={{ lang: "en" as const }}
       />
       <Composition
-        id="UFtouchHLE-v0326-CN"
+        id="PomeHLE-v0326-CN"
         component={Release}
         durationInFrames={Math.round(RELEASE_SECONDS * FPS)}
         fps={FPS}

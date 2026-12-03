@@ -143,7 +143,7 @@ pub fn CGBitmapContextCreate(
         line_width: 1.0,
         line_dash: (Vec::new(), 0.0),
     };
-    let isa = env.objc.get_known_class("_Podroid_CGContext", &mut env.mem);
+    let isa = env.objc.get_known_class("_PomeHLE_CGContext", &mut env.mem);
     env.objc
         .alloc_object(isa, Box::new(host_object), &mut env.mem)
 }

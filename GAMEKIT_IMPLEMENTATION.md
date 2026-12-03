@@ -30,10 +30,10 @@
 
 ```sh
 # Host：游戏自己的匹配 API 发起时才创建监听器
-target/release/Podroid Podroid_apps/p2g.ipa --allow-network-access \
+target/release/PomeHLE PomeHLE_apps/p2g.ipa --allow-network-access \
   --gamekit-host=127.0.0.1:42018 --network-trace
 # Client：使用原有游戏流程发起匹配
-target/release/Podroid Podroid_apps/p2g.ipa --allow-network-access \
+target/release/PomeHLE PomeHLE_apps/p2g.ipa --allow-network-access \
   --gamekit-join=127.0.0.1:42018 --network-trace
 ```
 
@@ -41,7 +41,7 @@ target/release/Podroid Podroid_apps/p2g.ipa --allow-network-access \
 
 必须同时有 `--allow-network-access` 和一个 GameKit 角色；只有其中一个不会打开本适配。未启用时 `GKLocalPlayer.localPlayer` 仍返回 nil，Matchmaker 原有不调度 completion 的占位行为保留；GKSession 等其他模块未改。新增 GKMatch 的发送在无活动匹配时返回真实错误，不会打开网络。
 
-可用选项也能写到应用的 `Podroid_options.txt` 条目中；不要同时配置 Host 和 join 两种角色，冲突会报错。该后端没有修改 Android 启动器界面。
+可用选项也能写到应用的 `PomeHLE_options.txt` 条目中；不要同时配置 Host 和 join 两种角色，冲突会报错。该后端没有修改 Android 启动器界面。
 
 | 选项 | 含义 |
 | --- | --- |
@@ -141,12 +141,12 @@ GameKit only worker 配置 UDP，其他游戏和默认传输模式不额外打�
 ## 8. 复现与验证
 
 ```sh
-CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --bin touchHLE --example transport_peer
+CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --bin PomeHLE --example transport_peer
 CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo test --release --lib
 python3 dev-scripts/gamekit-integration-tests.py
 ```
 
-[gamekit-integration-tests.py](dev-scripts/gamekit-integration-tests.py) 编译独立 ARMv7 Mach-O，通过真实 objc_msgSend 和既有 Framework 导出调用 API，并启动独立 touchHLE 进程；仅使用 127.0.0.1 临时 TCP / UDP 端口。用 semaphore wait 触发现有主队列 drain，不修改生产 UI 以绕过 headless 限制。
+[gamekit-integration-tests.py](dev-scripts/gamekit-integration-tests.py) 编译独立 ARMv7 Mach-O，通过真实 objc_msgSend 和既有 Framework 导出调用 API，并启动独立 PomeHLE 进程；仅使用 127.0.0.1 临时 TCP / UDP 端口。用 semaphore wait 触发现有主队列 drain，不修改生产 UI 以绕过 headless 限制。
 
 测试包含：后台线程设置认证、主线程回调、捕获对象复制 / 释放、属性读写、未认证 / 非法 / 邀请 / 取消 / 超时错误、group 拒绝、互补掩码成功和不互补真实连接不得成功、两实例可靠顺序 echo / 不可靠 echo、无效发送及 NSError、第三实例真正补入后才完成 addPlayers、Host 丢失和 match 清理。没有模拟一个成功的远端或伪造匹配结果。
 

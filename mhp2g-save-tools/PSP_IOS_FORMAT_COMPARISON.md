@@ -57,7 +57,7 @@ iOS 版用的是日版的字节表、美版的盐。美/欧版 MHFU 的存档主
 
 ## 2. iOS 存档
 
-- **位置**：沙盒 `Documents/savedata.dat`。UFtouchHLE 里是 `Podroid_sandbox/jp.co.capcom.mhp2gjp/Documents/savedata.dat`，安卓上是 `/sdcard/Android/data/org.touchhleuf.android/files/` 下的同一路径。二进制里还有 `Documents/_savedata` 这个字符串（作用待查）。
+- **位置**：沙盒 `Documents/savedata.dat`。PomeHLE 里是 `PomeHLE_sandbox/jp.co.capcom.mhp2gjp/Documents/savedata.dat`，安卓上是 `/sdcard/Android/data/org.touchhleuf.android/files/` 下的同一路径。二进制里还有 `Documents/_savedata` 这个字符串（作用待查）。
 - **容器**：单个文件，0x16A110 字节，无压缩。
 - **加密**：
   - 外层：AES-128-CBC + PKCS#7（CCCrypt），key `ls6([f$]=~I(nf28`，iv `;lknc(;f_wnX98<i`。
@@ -141,7 +141,7 @@ PSP 每个角色的数据结构长 0x6A92C，iOS 长 0x6803C（iOS 存档时，�
 
 差分分析最可靠。每一项都需要“只做一件事”前后各存一次档，前后两份都要：
 
-**iOS（在 UFtouchHLE 里操作，存档在手机上，我可以直接拉取）**
+**iOS（在 PomeHLE 里操作，存档在手机上，我可以直接拉取）**
 1. ~~买或卖一个道具~~：已完成，金钱已定位。
 2. ~~完成一个任务~~：已用训练所任务完成，定位了任务完成数、任务履历和疑似完成标志。还可以补做一个村任务和一个集会所任务（用固定武器），来确认另外 7 个任务完成数各对应哪个类别，以及武器使用次数的位置。
 3. 获得一枚勋章（如果方便），用来确认勋章位图。

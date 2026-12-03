@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -50,7 +50,7 @@ final class GameReport {
         if (base == null) {
             base = context.getFilesDir();
         }
-        for (String filename : new String[]{"Podroid_log.txt", "Podroid_log_previous.txt"}) {
+        for (String filename : new String[]{"PomeHLE_log.txt", "PomeHLE_log_previous.txt"}) {
             File path = new File(base, filename);
             if (!path.isFile()) {
                 continue;
@@ -121,7 +121,7 @@ final class GameReport {
                 }
                 showOfferDialog(activity, gameName, snapshot, screenshot, presenter);
             });
-        }, "Podroid log reader").start();
+        }, "PomeHLE log reader").start();
     }
 
     private static void showOfferDialog(Activity activity, String gameName, String log,
@@ -188,11 +188,11 @@ final class GameReport {
                     }
                 }
                 ArrayList<Uri> attachments = new ArrayList<>();
-                File text = File.createTempFile("Podroid-log-", ".txt", directory);
+                File text = File.createTempFile("PomeHLE-log-", ".txt", directory);
                 Files.write(text.toPath(), log.getBytes(StandardCharsets.UTF_8));
                 attachments.add(GameReportProvider.uri(appContext, text));
                 if (screenshot != null) {
-                    File picture = File.createTempFile("Podroid-screen-", ".png", directory);
+                    File picture = File.createTempFile("PomeHLE-screen-", ".png", directory);
                     try (OutputStream out = Files.newOutputStream(picture.toPath())) {
                         if (!screenshot.compress(Bitmap.CompressFormat.PNG, 100, out)) {
                             throw new IOException("Cannot encode screenshot");
@@ -205,7 +205,7 @@ final class GameReport {
                 activity.runOnUiThread(() -> Toast.makeText(appContext, R.string.pause_report_failed,
                     Toast.LENGTH_LONG).show());
             }
-        }, "Podroid problem report").start();
+        }, "PomeHLE problem report").start();
     }
 
     private static void launchShare(Activity activity, String name, String description,
@@ -216,15 +216,15 @@ final class GameReport {
         String shownName = name == null || name.isEmpty() ? BuildConfig.APP_NAME : name;
         String trimmed = description == null ? "" : description.trim();
         String details = shownName + "\n"
-            + "Podroid " + BuildConfig.VERSION_NAME + "\n"
+            + "PomeHLE " + BuildConfig.VERSION_NAME + "\n"
             + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE;
         Intent intent = new Intent(attachments.size() == 1
             ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
         intent.setType("message/rfc822");
         intent.putExtra(Intent.EXTRA_EMAIL, new String[]{EMAIL});
-        intent.putExtra(Intent.EXTRA_SUBJECT, "Podroid · " + shownName);
+        intent.putExtra(Intent.EXTRA_SUBJECT, "PomeHLE · " + shownName);
         intent.putExtra(Intent.EXTRA_TEXT, trimmed.isEmpty() ? details : trimmed + "\n\n" + details);
-        ClipData clip = ClipData.newRawUri("Podroid report", attachments.get(0));
+        ClipData clip = ClipData.newRawUri("PomeHLE report", attachments.get(0));
         if (attachments.size() == 1) {
             intent.putExtra(Intent.EXTRA_STREAM, attachments.get(0));
         } else {
@@ -243,7 +243,7 @@ final class GameReport {
             panel.action(R.string.pause_copy_email, true, () -> {
                 ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
                 if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Podroid", EMAIL));
+                    clipboard.setPrimaryClip(ClipData.newPlainText("PomeHLE", EMAIL));
                 }
                 intent.setType(attachments.size() == 1 ? "text/plain" : "*/*");
                 try {
@@ -265,9 +265,9 @@ final class GameReport {
             try {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Images.Media.DISPLAY_NAME,
-                    "Podroid-" + System.currentTimeMillis() + ".png");
+                    "PomeHLE-" + System.currentTimeMillis() + ".png");
                 values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Podroid");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PomeHLE");
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
                 uri = appContext.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                 if (uri == null) {
@@ -290,6 +290,6 @@ final class GameReport {
             }
             int message = saved ? R.string.pause_screenshot_saved : R.string.pause_capture_failed;
             activity.runOnUiThread(() -> Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show());
-        }, "Podroid screenshot").start();
+        }, "PomeHLE screenshot").start();
     }
 }

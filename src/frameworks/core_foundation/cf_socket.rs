@@ -45,7 +45,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
-@implementation _Podroid_CFSocket: NSObject
+@implementation _PomeHLE_CFSocket: NSObject
 - (())dealloc {
     env.objc.dealloc_object(this, &mut env.mem)
 }
@@ -56,7 +56,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // MARK: - Helpers
 
 fn alloc_socket(env: &mut Environment, fd: CFSocketNativeHandle) -> CFSocketRef {
-    let class = env.objc.get_known_class("_Podroid_CFSocket", &mut env.mem);
+    let class = env.objc.get_known_class("_PomeHLE_CFSocket", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CFSocketHostObject { native_handle: fd }),

@@ -6,8 +6,8 @@
 //! Wrapper for OpenAL usage.
 use al_sys::alc_types::{ALCcontext, ALCdevice};
 use std::marker::PhantomData;
-use Podroid_openal_soft_wrapper as al_sys;
-use Podroid_openal_soft_wrapper::alc_types::ALCint;
+use PomeHLE_openal_soft_wrapper as al_sys;
+use PomeHLE_openal_soft_wrapper::alc_types::ALCint;
 
 pub use al_sys::al_defines::*;
 pub use al_sys::al_types;
@@ -46,7 +46,7 @@ pub fn resume_all_devices() {
     for &d in OPEN_DEVICES.lock().unwrap().iter() {
         // The OpenSL ES backend (used on Android) of our version of OpenAL
         // Soft frees its buffer when the device is paused, but expects it to
-        // still exist when it's resumed, so resuming crashed touchHLE (when
+        // still exist when it's resumed, so resuming crashed PomeHLE (when
         // returning from the background). Resetting the device first (with
         // its current settings, and without starting it, since it's paused)
         // creates a new buffer.

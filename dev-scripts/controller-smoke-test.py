@@ -13,8 +13,8 @@ requests foreground activation once before sending input; leave other windows
 untouched until completion (normal focus neutralization remains enabled).
   python3 dev-scripts/controller-smoke-test.py
   python3 dev-scripts/controller-smoke-test.py --native-fixture --delay 0
-  python3 dev-scripts/controller-smoke-test.py --app Podroid_apps/p2g.ipa
-  python3 dev-scripts/controller-smoke-test.py --app 'Podroid_apps/GTA罪恶都市.ipa'
+  python3 dev-scripts/controller-smoke-test.py --app PomeHLE_apps/p2g.ipa
+  python3 dev-scripts/controller-smoke-test.py --app 'PomeHLE_apps/GTA罪恶都市.ipa'
 
 Use --delay to allow loading, and append emulator options after --. Keep the
 window visible: --headless bypasses the real window/controller path. A fixed
@@ -470,13 +470,13 @@ def build_guest(directory, binary):
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     builder.ROOT = str(ROOT)
-    builder.TOUCHHLE = str(binary)
+    builder.POMEHLE = str(binary)
     builder.OUT = str(directory)
     builder.STUBS = str(directory / "stubs")
     app = directory / "ControllerSmoke.app"
     app.mkdir()
     (app / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleIdentifier": "org.touchhle.controller-smoke",
+        "CFBundleIdentifier": "org.pomehle.controller-smoke",
         "CFBundleExecutable": "ControllerSmoke", "CFBundleName": "ControllerSmoke",
         "CFBundleVersion": "1", "CFBundlePackageType": "APPL",
     }))
@@ -499,7 +499,7 @@ def command(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/Podroid")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/PomeHLE")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--app", type=Path)
     mode.add_argument("--native-fixture", action="store_true", help="build and assert an ARM guest using public GameController APIs")
@@ -545,12 +545,12 @@ def main():
         host = Path(directory) / "ControllerSmokeHost.app" / "Contents"
         (host / "MacOS").mkdir(parents=True)
         (host / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleIdentifier": "org.touchhle.controller-smoke-host",
-            "CFBundleExecutable": "Podroid", "CFBundleName": "ControllerSmokeHost",
+            "CFBundleIdentifier": "org.pomehle.controller-smoke-host",
+            "CFBundleExecutable": "PomeHLE", "CFBundleName": "ControllerSmokeHost",
             "CFBundlePackageType": "APPL", "CFBundleVersion": "1",
             "SDL_FILESYSTEM_BASE_DIR_TYPE": "parent",
         }))
-        snapshot = host / "MacOS" / "Podroid"
+        snapshot = host / "MacOS" / "PomeHLE"
         shutil.copy2(binary, snapshot)
         if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
             parser.error("binary changed while copying; retry after build")

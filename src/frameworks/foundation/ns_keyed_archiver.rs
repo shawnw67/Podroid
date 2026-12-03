@@ -44,7 +44,7 @@ impl HostObject for NSKeyedArchiverHostObject {}
 /// `NS.keys`/`NS.objects`), and it's exactly what the decode side
 /// (`ns_keyed_unarchiver::keys_for_key`, used by `decode_current_array` and
 /// `decode_current_dict`) expects. `NSArray`/`NSDictionary`'s
-/// `encodeWithCoder:` use this so that touchHLE-produced archives round-trip
+/// `encodeWithCoder:` use this so that PomeHLE-produced archives round-trip
 /// correctly; the previous bespoke layouts (`NS.objects.0`, `NS.objects.1`, …
 /// for arrays and a single object reference for dictionaries) could not be read
 /// back by the decoder, which produced empty collections on unarchive.
@@ -311,12 +311,12 @@ pub fn encode_object(env: &mut Environment, archiver: id, object: id) -> Uid {
                 // We don't want to encode classes of our private
                 // implementations! Instead, we only encode `public`
                 // classes. We also assume following general inheritance chain:
-                // Class1 -> ... -> ClassN -> _Podroid_ClassA ->
-                // ... -> _Podroid_ClassZ
-                // In that case an instance of _Podroid_ClassZ would be
+                // Class1 -> ... -> ClassN -> _PomeHLE_ClassA ->
+                // ... -> _PomeHLE_ClassZ
+                // In that case an instance of _PomeHLE_ClassZ would be
                 // encoded as instance of ClassN. And classes Class1 to
                 // ClassN would be encoded as well.
-                if !class_name.starts_with("_touchHLE") {
+                if !class_name.starts_with("_PomeHLE") {
                     if classname.is_none() {
                         classname = Some(Value::String(class_name.into()));
                     }

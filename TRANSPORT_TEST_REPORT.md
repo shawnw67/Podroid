@@ -61,7 +61,7 @@ macOS Apple Silicon，本地 release 构建，Rust 标准库 TCP。集成测试�
 
 工作区在本阶段末尾出现其他独立的存档 / 图形 / 输入调试改动；未撤销、提交或归入传输层。表中计数对应实际保存的测试日志，不表示这些并行改动已经在 Android 上验证。
 
-最终再次执行 `cargo build --release --bin touchHLE --example transport_peer` 通过，见 `transport-final-build.log`；该次构建包含并行改动，并额外提示 `src/libc/posix_io.rs:457` 中 `depth` 未使用。未对该无关文件做修复，不能据此宣称最新整个工作区无 lint 警告。随后用这个最终探针重跑多进程集成测试，全部通过；对应二进制及传输源码哈希已保存在上述 manifest 中。
+最终再次执行 `cargo build --release --bin PomeHLE --example transport_peer` 通过，见 `transport-final-build.log`；该次构建包含并行改动，并额外提示 `src/libc/posix_io.rs:457` 中 `depth` 未使用。未对该无关文件做修复，不能据此宣称最新整个工作区无 lint 警告。随后用这个最终探针重跑多进程集成测试，全部通过；对应二进制及传输源码哈希已保存在上述 manifest 中。
 
 ## 结论与限制
 

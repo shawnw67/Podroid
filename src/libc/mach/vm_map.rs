@@ -257,7 +257,7 @@ fn vm_region_recurse(
 ///
 /// Real Mach `vm_remap` maps the physical pages backing a region of one task's
 /// address space into another (or the same) task, optionally sharing them.
-/// touchHLE has a single flat guest address space and no notion of shared
+/// PomeHLE has a single flat guest address space and no notion of shared
 /// physical pages, so we approximate it: allocate a fresh page-aligned region
 /// and copy the source bytes into it. This is what callers like the Mono/Boehm
 /// GC actually need to keep running — a valid, readable mapping of the same

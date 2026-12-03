@@ -1,11 +1,11 @@
 name: Request support for a specific app
-description: If an app doesn't run in Podroid yet and you'd like it to, choose this option.
+description: If an app doesn't run in PomeHLE yet and you'd like it to, choose this option.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Podroid only runs 32-bit (armv6/armv7) apps from the iPhone OS era, so
+        PomeHLE only runs 32-bit (armv6/armv7) apps from the iPhone OS era, so
         64-bit-only apps can't be supported. Requests are welcome, but there's
         no promise that any app will be added. Please don't attach IPA files
         or link to them.
@@ -24,11 +24,11 @@ body:
   - type: input
     attributes:
       label: Bundle identifier
-      description: This is shown in Podroid_log.txt as “Identifier”, if the app gets that far.
+      description: This is shown in PomeHLE_log.txt as “Identifier”, if the app gets that far.
       placeholder: com.example.app
   - type: input
     attributes:
-      label: Podroid version
+      label: PomeHLE version
       description: This is shown at the bottom of the app list.
       placeholder: 'v0.3.27'
     validations:
@@ -40,8 +40,8 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: If Podroid crashed, please paste the log output.
-      description: This is the Podroid_log.txt file.
+      label: If PomeHLE crashed, please paste the log output.
+      description: This is the PomeHLE_log.txt file.
       render: 'text'
   - type: checkboxes
     attributes:

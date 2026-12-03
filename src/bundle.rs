@@ -626,10 +626,10 @@ mod display_support_tests {
 
     #[test]
     fn launcher_icon_uses_store_artwork_or_largest_valid_bundle_icon() {
-        let dir = std::env::temp_dir().join(format!("podroid-icons-{}.app", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pomehle-icons-{}.app", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut plist = Dictionary::new();
-        plist.insert("CFBundleIdentifier".into(), "org.podroid.icon-test".into());
+        plist.insert("CFBundleIdentifier".into(), "org.pomehle.icon-test".into());
         plist.insert("CFBundleIconFile".into(), "GameMark".into());
         Value::Dictionary(plist)
             .to_file_xml(dir.join("Info.plist"))

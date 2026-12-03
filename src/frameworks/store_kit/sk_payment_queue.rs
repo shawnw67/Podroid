@@ -127,11 +127,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     host_object.transactions.push(transaction);
     host_object.undelivered.push(transaction);
     // Observers are told asynchronously, like on iPhone OS.
-    let sel = env.objc.lookup_selector("_Podroid_deliverTransactions").unwrap();
+    let sel = env.objc.lookup_selector("_PomeHLE_deliverTransactions").unwrap();
     () = msg![env; this performSelector:sel withObject:nil afterDelay:0.0f64];
 }
 
-- (())_Podroid_deliverTransactions {
+- (())_PomeHLE_deliverTransactions {
     let undelivered = std::mem::take(
         &mut env.objc.borrow_mut::<SKPaymentQueueHostObject>(this).undelivered,
     );

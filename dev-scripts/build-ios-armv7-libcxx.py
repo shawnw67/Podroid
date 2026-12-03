@@ -3,7 +3,7 @@
 
 Inputs are the official libcxx and libcxxabi source tarballs at
 https://releases.llvm.org/3.6.2/. Requires Xcode clang, nm, and an iOS SDK.
-The libcxxabi archive supplies headers only; Podroid resolves ABI exports.
+The libcxxabi archive supplies headers only; PomeHLE resolves ABI exports.
 """
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -55,7 +55,7 @@ def fix_hash_table(source):
 
 
 def build(archives, output, sdk):
-    with tempfile.TemporaryDirectory(prefix="podroid-libcxx-") as temp:
+    with tempfile.TemporaryDirectory(prefix="pomehle-libcxx-") as temp:
         work = Path(temp)
         extract_sources(archives, work)
         source = work / "libcxx-3.6.2.src"
@@ -78,7 +78,7 @@ def build(archives, output, sdk):
             objects = list(pool.map(compile_one, sorted((source / "src").glob("*.cpp"))))
 
         # The modern iOS libSystem.tbd has no armv7 slice. Generate a link-time
-        # stub for the guest calls, with the install name Podroid recognizes.
+        # stub for the guest calls, with the install name PomeHLE recognizes.
         symbols = {"dyld_stub_binder"}
         for obj in objects:
             symbols.update(subprocess.check_output(["nm", "-ju", str(obj)], text=True).splitlines())

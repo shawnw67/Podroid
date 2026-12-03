@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 const TAG: [u8; 16] = *b"UF-TRANSPORT-V1!";
 const HELP: &str = "\
 Standalone LAN transport console (no GameKit/game integration):
-  touchHLE --multiplayer host --name=Room --allow-network-access
-  touchHLE --multiplayer browse --allow-network-access
-  touchHLE --multiplayer join --address=192.168.1.10:42018 --allow-network-access
+  PomeHLE --multiplayer host --name=Room --allow-network-access
+  PomeHLE --multiplayer browse --allow-network-access
+  PomeHLE --multiplayer join --address=192.168.1.10:42018 --allow-network-access
 Options:
   --bind=IP:PORT              TCP bind (Host 0.0.0.0:42018; Client 0.0.0.0:0)
   --discovery-bind=IP:PORT    Browser UDP bind (0.0.0.0:42019)
@@ -56,7 +56,7 @@ impl Options {
             .parse()
             .unwrap(),
             mode,
-            name: "touchHLE Room".into(),
+            name: "PomeHLE Room".into(),
             address: None,
             browser: Config::browser(),
             publisher: Config::publisher(),

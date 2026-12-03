@@ -665,7 +665,7 @@ impl MotionFilter {
     }
 
     /// One filter step; `now` is the current instant, `allow_gyro` disables
-    /// integration for the TOUCHHLE_NO_MOTION_GYRO diagnostic mode.
+    /// integration for the POMEHLE_NO_MOTION_GYRO diagnostic mode.
     /// Returns (gravity estimate, user acceleration), both device frame.
     #[allow(dead_code)]
     fn step(

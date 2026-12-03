@@ -29,7 +29,7 @@ static GLYPH_TEXTURES: OnceLock<Mutex<Option<Vec<u32>>>> = OnceLock::new();
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 static ONSCREEN_FPS_ENABLED: OnceLock<AtomicBool> = OnceLock::new();
 
-// DIAG (TOUCHHLE_STALL_DIAG): epoch-millis of the last presented frame, updated
+// DIAG (POMEHLE_STALL_DIAG): epoch-millis of the last presented frame, updated
 // at the top of present_frame. The main run loop reads this to detect a guest
 // hang (frames stop being presented while the guest keeps burning CPU) and dump
 // the spinning thread's stack. 0 = nothing presented yet.
@@ -74,11 +74,11 @@ impl FpsCounter {
             #[cfg(target_os = "ios")]
             crate::report_host_fps(fps);
             if log_output {
-                echo!("Podroid: {} FPS: {:.2}", label, fps);
+                echo!("PomeHLE: {} FPS: {:.2}", label, fps);
             }
             // Update global text cache for on-screen overlay if enabled via
             // environment variable or the runtime flag.
-            let onscreen_env = std::env::var_os("TOUCHHLE_ONSCREEN_FPS").is_some();
+            let onscreen_env = std::env::var_os("POMEHLE_ONSCREEN_FPS").is_some();
             let onscreen_runtime = ONSCREEN_FPS_ENABLED
                 .get()
                 .map(|b| b.load(Ordering::SeqCst))
@@ -158,9 +158,9 @@ pub unsafe fn present_frame(
     // quad. This is the correct "fill the current window" behavior for
     // PotatoGold-style landscape tests.
     // PERF: cached read-once flag; present_frame runs every frame.
-    if crate::env_flag_cached!("TOUCHHLE_PRESENT_STRETCH_TO_VIEWPORT") {
+    if crate::env_flag_cached!("POMEHLE_PRESENT_STRETCH_TO_VIEWPORT") {
         log_once!(
-            "TOUCHHLE_PRESENT_STRETCH_TO_VIEWPORT=1: stretching full rendered frame to the active viewport [this log will only be shown once]"
+            "POMEHLE_PRESENT_STRETCH_TO_VIEWPORT=1: stretching full rendered frame to the active viewport [this log will only be shown once]"
         );
     }
 
@@ -239,10 +239,10 @@ pub unsafe fn present_frame(
     }
 
     // On-screen FPS overlay (simple bitmap font). Enabled by env var
-    // TOUCHHLE_ONSCREEN_FPS=1 or by the runtime flag set via
+    // POMEHLE_ONSCREEN_FPS=1 or by the runtime flag set via
     // crate::gles::present::set_onscreen_fps_enabled(true).
     // PERF: cached read-once flag; present_frame runs every frame.
-    let onscreen_env = crate::env_flag_cached!("TOUCHHLE_ONSCREEN_FPS");
+    let onscreen_env = crate::env_flag_cached!("POMEHLE_ONSCREEN_FPS");
     let onscreen_runtime = ONSCREEN_FPS_ENABLED
         .get()
         .map(|b| b.load(Ordering::SeqCst))

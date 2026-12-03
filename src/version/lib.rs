@@ -1,4 +1,4 @@
-// Allow the crate to have a non-snake-case name (touchHLE).
+// Allow the crate to have a non-snake-case name (PomeHLE).
 // This also allows items in the crate to have non-snake-case names.
 #![allow(non_snake_case)]
 
@@ -14,10 +14,10 @@ pub const GITHUB_EVENT_NAME: Option<&str> = option_env!("GITHUB_EVENT_NAME");
 
 /// Set when building locally to get the same branding as a GitHub Actions
 /// build of this fork (see dev-scripts/build-android-uf.sh).
-pub const TOUCHHLE_BRANDING: Option<&str> = option_env!("TOUCHHLE_BRANDING");
+pub const POMEHLE_BRANDING: Option<&str> = option_env!("POMEHLE_BRANDING");
 
 pub fn branding() -> &'static str {
-    if let Some(branding) = TOUCHHLE_BRANDING {
+    if let Some(branding) = POMEHLE_BRANDING {
         return branding;
     }
     if GITHUB_RUN_ID.is_none() {
@@ -35,7 +35,7 @@ pub fn branding() -> &'static str {
         "PREVIEW"
     } else {
         // Short for "unofficial". Note that the Android package name for
-        // this is org.podroid.android, see android/app/build.gradle.kts
+        // this is org.pomehle.android, see android/app/build.gradle.kts
         // and src/paths.rs.
         "UF"
     }

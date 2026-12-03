@@ -4,7 +4,7 @@
 > - PSP：系统层（sceChnnlsv/KIRK）+ 游戏层 + SHA-1 校验 + `PARAM.SFO` 签名
 > - iOS：外层 AES + 游戏层 + SHA-1 校验
 >
-> 转换器是 Rust crate `mhp2g_save`（命令 `mhp2g-save`，用法见 README.md）。PSP 存档转成 iOS 后，已在 UFtouchHLE 里实际读档成功。
+> 转换器是 Rust crate `mhp2g_save`（命令 `mhp2g-save`，用法见 README.md）。PSP 存档转成 iOS 后，已在 PomeHLE 里实际读档成功。
 >
 > 本文较早的版本有几处错误结论，§9 列出了这些结论及更正。
 
@@ -176,7 +176,7 @@ key 和 iv 其实是二进制里两个 32 字节字符串的前半段：`;lknc(;
 ### 4.3 验证结果
 
 - 4 份真实档（male/female/s2/s3）SHA-1 全部吻合；用原种子重新加密与原文件逐字节一致。
-- 在 UFtouchHLE 里实际读档：
+- 在 PomeHLE 里实际读档：
   - 原档：可读。
   - 换新种子重新加密：可读。
   - k73 PSP 档转成 iOS：可读，角色选择界面显示「君仔」「无双君仔」。

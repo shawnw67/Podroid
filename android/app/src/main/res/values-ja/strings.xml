@@ -139,9 +139,9 @@
     <plurals name="unreadable_files_skipped">
         <item quantity="other">読み取り権限のないファイル %1$d 個をスキップしました。</item>
     </plurals>
-    <string name="saved_in_folder">touchHLE フォルダーに保存しました：%1$s</string>
+    <string name="saved_in_folder">PomeHLE フォルダーに保存しました：%1$s</string>
     <string name="import_save_title">「%1$s」のセーブを読み込みますか？</string>
-    <string name="import_save_message">書き出したセーブの zip を選んでください。今のセーブは touchHLE フォルダーの %1$s にバックアップしてから置き換えます。\n\n読み込む前にこのゲームを終了してください。</string>
+    <string name="import_save_message">書き出したセーブの zip を選んでください。今のセーブは PomeHLE フォルダーの %1$s にバックアップしてから置き換えます。\n\n読み込む前にこのゲームを終了してください。</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="zip_has_no_saves">この zip にはセーブファイルがありません。</string>
     <string name="zip_unreadable">このファイルを読み込めません。セーブの zip ですか？</string>
@@ -153,16 +153,16 @@
     <plurals name="imported_saves">
         <item quantity="other">「%1$s」のセーブを読み込みました（%2$d 個のファイル）。</item>
     </plurals>
-    <string name="import_save_failed">セーブを読み込めませんでした（%1$s中）：%2$s\n元のセーブは touchHLE フォルダーの %3$s にあります。</string>
+    <string name="import_save_failed">セーブを読み込めませんでした（%1$s中）：%2$s\n元のセーブは PomeHLE フォルダーの %3$s にあります。</string>
     <string name="menu_import_psp_save">PSPのセーブを読み込む</string>
     <string name="import_psp_save_title">PSPのセーブを「%1$s」に読み込みますか？</string>
-    <string name="import_psp_save_message">PSPのセーブフォルダー ULJM05500、ULUS10391、ULES01213 のいずれか（PSP/SAVEDATA の中。PPSSPP では memstick フォルダーの中）か、その中の MHP2NDG.BIN と PARAM.SFO を選んでください。セーブはこのバージョン用に変換されます。今のセーブは touchHLE フォルダーの %1$s にバックアップしてから置き換えます。\n\n読み込む前にこのゲームを終了してください。</string>
+    <string name="import_psp_save_message">PSPのセーブフォルダー ULJM05500、ULUS10391、ULES01213 のいずれか（PSP/SAVEDATA の中。PPSSPP では memstick フォルダーの中）か、その中の MHP2NDG.BIN と PARAM.SFO を選んでください。セーブはこのバージョン用に変換されます。今のセーブは PomeHLE フォルダーの %1$s にバックアップしてから置き換えます。\n\n読み込む前にこのゲームを終了してください。</string>
     <string name="choose_folder">フォルダーを選択</string>
     <string name="choose_files">ファイルを選択</string>
     <string name="psp_save_not_found">選んだフォルダーに MHP2NDG.BIN がありません。</string>
     <string name="import_psp_save_failed">PSPのセーブを読み込めませんでした：%1$s</string>
     <string name="imported_psp_save">PSPのセーブを読み込みました（キャラクター：%1$s）。</string>
-    <string name="imported_psp_save_backup">PSPのセーブを読み込みました（キャラクター：%1$s）。元のセーブは touchHLE フォルダーの %2$s にあります。</string>
+    <string name="imported_psp_save_backup">PSPのセーブを読み込みました（キャラクター：%1$s）。元のセーブは PomeHLE フォルダーの %2$s にあります。</string>
     <string name="cant_move_old_save">古いセーブ %1$s を移動できませんでした</string>
 
     <string name="update_banner">新しいバージョン %1$s があります。ここをタップして更新</string>
@@ -222,7 +222,7 @@
     <string name="library_no_results">一致するゲームがありません。</string>
     <string name="settings_display">表示</string>
     <string name="settings_emulation">エミュレーション</string>
-    <string name="settings_app">Podroid</string>
+    <string name="settings_app">PomeHLE</string>
     <string name="game_settings_favorite">お気に入り</string>
     <string name="game_settings_saves">セーブデータ</string>
     <string name="game_settings_manage">ゲームの管理</string>
@@ -244,7 +244,7 @@
     <string name="pause_screenshot">スクリーンショット</string>
     <string name="pause_capture_pending">ゲーム画面を取得中…</string>
     <string name="pause_capture_failed">ゲーム画面を取得できませんでした。</string>
-    <string name="pause_screenshot_saved">Pictures/Podroid に保存しました</string>
+    <string name="pause_screenshot_saved">Pictures/PomeHLE に保存しました</string>
     <string name="pause_report">問題のログを送信</string>
     <string name="pause_no_log">このゲームの最近のログが見つかりません。</string>
     <string name="pause_report_description">何が起きましたか？再現手順を記入してください。</string>

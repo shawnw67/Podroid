@@ -55,7 +55,7 @@ export const memory = {
   },
 };
 
-// Recordings from the user's Android phone (UFtouchHLE v0.3.22).
+// Recordings from the user's Android phone (PomeHLE v0.3.22).
 const REC = "assets/ScreenRecorder/";
 
 export const android = {
@@ -82,7 +82,7 @@ export const android = {
 
 export const brand = {
   logo: "assets/brand/logo.png",
-  title: "UFtouchHLE",
+  title: "PomeHLE",
   subtitle: { zh: "经典 iOS 游戏高层模拟器", en: "A high-level emulator for classic iOS games" },
   platforms: "Android · Windows · macOS",
 };
@@ -171,7 +171,7 @@ export const tech = {
   layers: [
     { title: { zh: "游戏的 ARM 代码", en: "The game's ARM code" }, detail: "armv6 · armv7" },
     {
-      title: { zh: "UFtouchHLE 实现的 iOS 接口", en: "iOS APIs, implemented by UFtouchHLE" },
+      title: { zh: "PomeHLE 实现的 iOS 接口", en: "iOS APIs, implemented by PomeHLE" },
       detail: "UIKit · OpenGL ES · GameController",
     },
     { title: { zh: "现代系统", en: "Modern systems" }, detail: "Android · Windows · macOS" },
@@ -181,8 +181,8 @@ export const tech = {
 export const outro = {
   logo: "assets/brand/logo.png",
   slogan: { zh: "让经典，再次运行。", en: "Bring the classics back to life." },
-  name: "UFtouchHLE",
-  url: "github.com/shawnw67/UFtouchHLE",
+  name: "PomeHLE",
+  url: "github.com/shawnw67/PomeHLE",
 };
 
 export const audio = {

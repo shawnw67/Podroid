@@ -5,7 +5,7 @@
  */
 //! GLSL ES 1.00 → desktop GLSL 1.20 source translator.
 //!
-//! touchHLE's OpenGL ES 2.0 layer is implemented on top of OpenGL 2.1, which
+//! PomeHLE's OpenGL ES 2.0 layer is implemented on top of OpenGL 2.1, which
 //! does not understand the GLSL ES dialect that ES 2.0 apps ship. The
 //! translation is intentionally minimal — just enough to make the test corpus
 //! we have at hand compile:
@@ -80,11 +80,11 @@ pub fn patch_shadow_samplers_extension(
     };
     let output = output
         .replace("sampler2DShadow", "sampler2D")
-        .replace("shadow2DProjEXT", "touchHLE_shadow2DProjEXT")
-        .replace("shadow2DEXT", "touchHLE_shadow2DEXT");
+        .replace("shadow2DProjEXT", "PomeHLE_shadow2DProjEXT")
+        .replace("shadow2DEXT", "PomeHLE_shadow2DEXT");
     let helpers = format!(
-        "#define touchHLE_shadow2DEXT(s, c) step((c).z, {sample}(s, (c).xy).r)\n\
-         #define touchHLE_shadow2DProjEXT(s, c) step((c).z / (c).w, {sample_proj}(s, c).r)\n"
+        "#define PomeHLE_shadow2DEXT(s, c) step((c).z, {sample}(s, (c).xy).r)\n\
+         #define PomeHLE_shadow2DProjEXT(s, c) step((c).z / (c).w, {sample_proj}(s, c).r)\n"
     );
     // Directives that must come first stay first.
     let mut insertion_point = 0;
@@ -164,7 +164,7 @@ pub fn translate_glsl_es_100_to_330(source: &str, is_vertex_shader: bool) -> Str
         .collect();
     // `texture` is an ordinary identifier in GLSL ES 1.00, but a built-in
     // function in GLSL 3.30, which the `texture2D` mapping below needs.
-    let source = rename_identifier(&source, "texture", "touchHLE_texture");
+    let source = rename_identifier(&source, "texture", "PomeHLE_texture");
     let translated = translate_glsl_es_with_version(&source, "#version 330 core\n");
 
     let mut header = String::new();
@@ -190,7 +190,7 @@ pub fn translate_glsl_es_100_to_330(source: &str, is_vertex_shader: bool) -> Str
         header.push_str("#define attribute in\n#define varying out\n");
     } else {
         header.push_str(
-            "#define varying in\nout vec4 touchHLE_FragColor;\n#define gl_FragColor touchHLE_FragColor\n",
+            "#define varying in\nout vec4 PomeHLE_FragColor;\n#define gl_FragColor PomeHLE_FragColor\n",
         );
     }
     header.push_str(
@@ -572,9 +572,9 @@ mod tests {
         );
         assert!(fragment.is_ascii());
         assert!(!fragment.contains("GL_EXT_shadow_samplers"));
-        assert!(fragment.contains("out vec4 touchHLE_FragColor;\n"));
-        assert!(fragment.contains("uniform sampler2D touchHLE_texture;"));
-        assert!(fragment.contains("texture2D(touchHLE_texture, c.xy)"));
+        assert!(fragment.contains("out vec4 PomeHLE_FragColor;\n"));
+        assert!(fragment.contains("uniform sampler2D PomeHLE_texture;"));
+        assert!(fragment.contains("texture2D(PomeHLE_texture, c.xy)"));
         assert!(fragment.contains("#define shadow2DProjEXT textureProj\n"));
         // Directives come before any declarations.
         let first_declaration = fragment.find("uniform").unwrap();
@@ -599,11 +599,10 @@ mod tests {
         assert!(!patched.contains("GL_EXT_shadow_samplers"));
         assert!(!patched.contains("sampler2DShadow"));
         assert!(patched.contains("uniform highp sampler2D u_shadowMap;"));
-        assert!(patched.contains("touchHLE_shadow2DEXT(u_shadowMap, vec3(0.5))"));
+        assert!(patched.contains("PomeHLE_shadow2DEXT(u_shadowMap, vec3(0.5))"));
         assert!(patched.contains("step((c).z, texture2D(s, (c).xy).r)"));
         assert!(
-            patched.find("#define touchHLE_shadow2DEXT").unwrap()
-                < patched.find("uniform").unwrap()
+            patched.find("#define PomeHLE_shadow2DEXT").unwrap() < patched.find("uniform").unwrap()
         );
         assert!(patched.starts_with("#version 100\n"));
     }
@@ -616,7 +615,7 @@ mod tests {
         assert!(patched.contains("uniform sampler2D s;"));
         let fragment = "uniform sampler2DShadow s;\nvarying vec4 c;\nvoid main() { gl_FragColor = vec4(shadow2DProjEXT(s, c)); }\n";
         let patched = patch_shadow_samplers_extension(fragment, false, false);
-        assert!(patched.contains("touchHLE_shadow2DProjEXT(s, c)"));
+        assert!(patched.contains("PomeHLE_shadow2DProjEXT(s, c)"));
         assert!(patched.contains("texture2DProj(s, c).r"));
     }
 

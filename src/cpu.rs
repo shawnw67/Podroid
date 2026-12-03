@@ -14,10 +14,10 @@ use crate::abi::GuestFunction;
 use crate::mem::{ConstPtr, GuestUSize, Mem, MutPtr, Ptr, SafeRead, SafeWrite};
 
 // Import functions from C++
-use Podroid_dynarmic_wrapper::*;
+use PomeHLE_dynarmic_wrapper::*;
 
 type VAddr = u32;
-pub type CpuContext = Podroid_DynarmicContext;
+pub type CpuContext = PomeHLE_DynarmicContext;
 
 /// MHP2G save-analysis: module-level capture logs shared by the read/write
 /// hooks and the dump helper (read hook + write hook are in different fns).
@@ -26,8 +26,8 @@ static MHP2G_WLOG: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec
 static MHP2G_RLOG_C: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 static MHP2G_WLOG_C: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 
-fn Podroid_cpu_read_impl<T: SafeRead + Default>(
-    mem: *mut Podroid_Mem,
+fn PomeHLE_cpu_read_impl<T: SafeRead + Default>(
+    mem: *mut PomeHLE_Mem,
     addr: VAddr,
     error: *mut bool,
 ) -> T {
@@ -94,7 +94,7 @@ fn Podroid_cpu_read_impl<T: SafeRead + Default>(
     value
 }
 
-fn Podroid_cpu_write_impl<T: SafeWrite>(mem: *mut Podroid_Mem, addr: VAddr, value: T) -> bool {
+fn PomeHLE_cpu_write_impl<T: SafeWrite>(mem: *mut PomeHLE_Mem, addr: VAddr, value: T) -> bool {
     // MHP2G save-analysis hook: trace writes into the inner-cipher output
     // buffer (0x313f6000..0x31561000 + ciphertext staging) and the main
     // save buffer (0x345dae0..0x3560a20). Debug-only instrumentation.
@@ -142,40 +142,40 @@ fn Podroid_cpu_write_impl<T: SafeWrite>(mem: *mut Podroid_Mem, addr: VAddr, valu
 
 // Export functions for use by C++
 #[no_mangle]
-extern "C" fn Podroid_cpu_read_u8(mem: *mut Podroid_Mem, addr: VAddr, error: *mut bool) -> u8 {
-    Podroid_cpu_read_impl(mem, addr, error)
+extern "C" fn PomeHLE_cpu_read_u8(mem: *mut PomeHLE_Mem, addr: VAddr, error: *mut bool) -> u8 {
+    PomeHLE_cpu_read_impl(mem, addr, error)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_read_u16(mem: *mut Podroid_Mem, addr: VAddr, error: *mut bool) -> u16 {
-    Podroid_cpu_read_impl(mem, addr, error)
+extern "C" fn PomeHLE_cpu_read_u16(mem: *mut PomeHLE_Mem, addr: VAddr, error: *mut bool) -> u16 {
+    PomeHLE_cpu_read_impl(mem, addr, error)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_read_u32(mem: *mut Podroid_Mem, addr: VAddr, error: *mut bool) -> u32 {
-    Podroid_cpu_read_impl(mem, addr, error)
+extern "C" fn PomeHLE_cpu_read_u32(mem: *mut PomeHLE_Mem, addr: VAddr, error: *mut bool) -> u32 {
+    PomeHLE_cpu_read_impl(mem, addr, error)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_read_u64(mem: *mut Podroid_Mem, addr: VAddr, error: *mut bool) -> u64 {
-    Podroid_cpu_read_impl(mem, addr, error)
+extern "C" fn PomeHLE_cpu_read_u64(mem: *mut PomeHLE_Mem, addr: VAddr, error: *mut bool) -> u64 {
+    PomeHLE_cpu_read_impl(mem, addr, error)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_write_u8(mem: *mut Podroid_Mem, addr: VAddr, value: u8) -> bool {
-    Podroid_cpu_write_impl(mem, addr, value)
+extern "C" fn PomeHLE_cpu_write_u8(mem: *mut PomeHLE_Mem, addr: VAddr, value: u8) -> bool {
+    PomeHLE_cpu_write_impl(mem, addr, value)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_write_u16(mem: *mut Podroid_Mem, addr: VAddr, value: u16) -> bool {
-    Podroid_cpu_write_impl(mem, addr, value)
+extern "C" fn PomeHLE_cpu_write_u16(mem: *mut PomeHLE_Mem, addr: VAddr, value: u16) -> bool {
+    PomeHLE_cpu_write_impl(mem, addr, value)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_write_u32(mem: *mut Podroid_Mem, addr: VAddr, value: u32) -> bool {
-    Podroid_cpu_write_impl(mem, addr, value)
+extern "C" fn PomeHLE_cpu_write_u32(mem: *mut PomeHLE_Mem, addr: VAddr, value: u32) -> bool {
+    PomeHLE_cpu_write_impl(mem, addr, value)
 }
 #[no_mangle]
-extern "C" fn Podroid_cpu_write_u64(mem: *mut Podroid_Mem, addr: VAddr, value: u64) -> bool {
-    Podroid_cpu_write_impl(mem, addr, value)
+extern "C" fn PomeHLE_cpu_write_u64(mem: *mut PomeHLE_Mem, addr: VAddr, value: u64) -> bool {
+    PomeHLE_cpu_write_impl(mem, addr, value)
 }
 
 pub struct Cpu {
-    dynarmic_wrapper: *mut Podroid_DynarmicWrapper,
+    dynarmic_wrapper: *mut PomeHLE_DynarmicWrapper,
     /// Copy of the direct memory access pointer used to check it has not
     /// changed. If this is null, direct memory access is not in use.
     direct_memory_access_ptr: *const std::ffi::c_void,
@@ -183,7 +183,7 @@ pub struct Cpu {
 
 impl Drop for Cpu {
     fn drop(&mut self) {
-        unsafe { Podroid_DynarmicWrapper_delete(self.dynarmic_wrapper) }
+        unsafe { PomeHLE_DynarmicWrapper_delete(self.dynarmic_wrapper) }
     }
 }
 
@@ -255,7 +255,7 @@ impl Cpu {
                 mem.direct_memory_access_ptr()
             });
         let dynarmic_wrapper = unsafe {
-            Podroid_DynarmicWrapper_new(
+            PomeHLE_DynarmicWrapper_new(
                 direct_memory_access_ptr,
                 null_page_count,
                 processor_id,
@@ -270,13 +270,13 @@ impl Cpu {
 
     pub fn regs(&self) -> &[u32; 16] {
         unsafe {
-            let ptr = Podroid_DynarmicWrapper_regs_const(self.dynarmic_wrapper);
+            let ptr = PomeHLE_DynarmicWrapper_regs_const(self.dynarmic_wrapper);
             &*(ptr as *const [u32; 16])
         }
     }
     pub fn regs_mut(&mut self) -> &mut [u32; 16] {
         unsafe {
-            let ptr = Podroid_DynarmicWrapper_regs_mut(self.dynarmic_wrapper);
+            let ptr = PomeHLE_DynarmicWrapper_regs_mut(self.dynarmic_wrapper);
             &mut *(ptr as *mut [u32; 16])
         }
     }
@@ -313,28 +313,28 @@ impl Cpu {
     }
 
     pub fn cpsr(&self) -> u32 {
-        unsafe { Podroid_DynarmicWrapper_cpsr(self.dynarmic_wrapper) }
+        unsafe { PomeHLE_DynarmicWrapper_cpsr(self.dynarmic_wrapper) }
     }
     pub fn set_cpsr(&mut self, cpsr: u32) {
-        unsafe { Podroid_DynarmicWrapper_set_cpsr(self.dynarmic_wrapper, cpsr) }
+        unsafe { PomeHLE_DynarmicWrapper_set_cpsr(self.dynarmic_wrapper, cpsr) }
     }
     /// The VFP status and control register, e.g. for the rounding mode.
     pub fn fpscr(&self) -> u32 {
-        unsafe { Podroid_DynarmicWrapper_fpscr(self.dynarmic_wrapper) }
+        unsafe { PomeHLE_DynarmicWrapper_fpscr(self.dynarmic_wrapper) }
     }
     pub fn set_fpscr(&mut self, fpscr: u32) {
-        unsafe { Podroid_DynarmicWrapper_set_fpscr(self.dynarmic_wrapper, fpscr) }
+        unsafe { PomeHLE_DynarmicWrapper_set_fpscr(self.dynarmic_wrapper, fpscr) }
     }
 
     /// Swap the current state of the CPU (registers etc) with the state stored
     /// in the context object.
     /// Set the value guest code gets from the TPIDRURO register.
     pub fn set_thread_id(&mut self, thread_id: u32) {
-        unsafe { Podroid_DynarmicWrapper_set_thread_id(self.dynarmic_wrapper, thread_id) }
+        unsafe { PomeHLE_DynarmicWrapper_set_thread_id(self.dynarmic_wrapper, thread_id) }
     }
 
     pub fn swap_context(&mut self, context: &mut CpuContext) {
-        unsafe { Podroid_DynarmicWrapper_swap_context(self.dynarmic_wrapper, context) }
+        unsafe { PomeHLE_DynarmicWrapper_swap_context(self.dynarmic_wrapper, context) }
     }
 
     /// Get PC with the Thumb bit appropriately set.
@@ -376,7 +376,7 @@ impl Cpu {
 
     /// Like [Self::invalidate_cache_range], without telling other CPUs.
     pub fn invalidate_own_cache_range(&mut self, base: VAddr, size: GuestUSize) {
-        unsafe { Podroid_DynarmicWrapper_invalidate_cache_range(self.dynarmic_wrapper, base, size) }
+        unsafe { PomeHLE_DynarmicWrapper_invalidate_cache_range(self.dynarmic_wrapper, base, size) }
     }
 
     /// Start CPU execution.
@@ -397,9 +397,9 @@ impl Cpu {
         }
 
         let res = unsafe {
-            Podroid_DynarmicWrapper_run_or_step(
+            PomeHLE_DynarmicWrapper_run_or_step(
                 self.dynarmic_wrapper,
-                mem as *mut Mem as *mut Podroid_Mem,
+                mem as *mut Mem as *mut PomeHLE_Mem,
                 ticks,
             )
         };

@@ -250,7 +250,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     cancel_long_press(env, this);
     env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).number_of_touches_required = value.max(1);
 }
-- (())_Podroid_longPressTimer:(id)timer { long_press_timer(env, this, timer); }
+- (())_PomeHLE_longPressTimer:(id)timer { long_press_timer(env, this, timer); }
 - (())reset {
     cancel_long_press(env, this);
     env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).state = UIGestureRecognizerStatePossible;
@@ -769,7 +769,7 @@ fn long_press_touches_inner(env: &mut Environment, recognizer: id, touches: id, 
         let duration = h.minimum_press_duration;
         let selector = env
             .objc
-            .lookup_selector("_Podroid_longPressTimer:")
+            .lookup_selector("_PomeHLE_longPressTimer:")
             .unwrap();
         let timer: id = msg_class![env; NSTimer scheduledTimerWithTimeInterval:duration target:recognizer selector:selector userInfo:nil repeats:false];
         retain(env, timer);

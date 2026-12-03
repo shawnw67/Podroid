@@ -5,7 +5,7 @@
  */
 //! `GKSession`.
 //!
-//! This is for local multiplayer over Bluetooth or Wi-Fi. touchHLE has no
+//! This is for local multiplayer over Bluetooth or Wi-Fi. PomeHLE has no
 //! other devices to talk to, so a session never finds any peers, and
 //! connecting or sending data fails.
 

@@ -432,7 +432,7 @@ impl Environment {
 
             Some(Box::new(window::Window::new(
                 &format!(
-                    "{} (Podroid {})",
+                    "{} (PomeHLE {})",
                     bundle.localized_display_name(
                         &fs,
                         &options
@@ -554,7 +554,7 @@ impl Environment {
 
         let mut dylibs = Vec::new();
         for dylib in &dylib_paths {
-            // There are some Free Software libraries bundled with touchHLE and
+            // There are some Free Software libraries bundled with PomeHLE and
             // exposed via the guest file system (see Fs::new()).
             let dylib_path = fs::GuestPath::new(dylib);
             if fs.is_file(dylib_path) {
@@ -896,7 +896,7 @@ impl Environment {
 
         assert!(!options.headless);
         let window = Some(Box::new(window::Window::new(
-            &format!("Podroid {}", super::VERSION),
+            &format!("PomeHLE {}", super::VERSION),
             Some(icon),
             launch_image,
             &mut options,
@@ -1062,19 +1062,19 @@ impl Environment {
         }
     }
 
-    /// Get a shared reference to the window. Panics if touchHLE is running in
+    /// Get a shared reference to the window. Panics if PomeHLE is running in
     /// headless mode.
     pub fn window(&self) -> &window::Window {
         self.window.as_ref().expect(
-            "Tried to do something that needs a window, but Podroid is running in headless mode!",
+            "Tried to do something that needs a window, but PomeHLE is running in headless mode!",
         )
     }
 
-    /// Get a mutable reference to the window. Panics if touchHLE is running
+    /// Get a mutable reference to the window. Panics if PomeHLE is running
     /// in headless mode.
     pub fn window_mut(&mut self) -> &mut window::Window {
         self.window.as_mut().expect(
-            "Tried to do something that needs a window, but Podroid is running in headless mode!",
+            "Tried to do something that needs a window, but PomeHLE is running in headless mode!",
         )
     }
 

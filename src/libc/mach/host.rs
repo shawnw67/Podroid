@@ -88,7 +88,7 @@ fn host_statistics(
         return KERN_INVALID_ARGUMENT;
     }
     // Below values corresponds to a run of an iPod Touch 4 running iOS 6.1.
-    // As touchHLE doesn't have a paging system (yet? never?),
+    // As PomeHLE doesn't have a paging system (yet? never?),
     // those numbers are (mostly) meaningless.
     // In reality, this function is commonly used by apps to get
     // the amount of current free memory available.

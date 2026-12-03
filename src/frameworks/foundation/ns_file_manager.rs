@@ -189,7 +189,7 @@ fn NSDeallocateObject(env: &mut Environment, object: id) {
 
 fn NSFullUserName(_env: &mut Environment) -> id {
     // Return a default full user name
-    let full_name = ns_string::from_rust_string(_env, String::from("touchHLE User"));
+    let full_name = ns_string::from_rust_string(_env, String::from("PomeHLE User"));
     autorelease(_env, full_name)
 }
 
@@ -200,7 +200,7 @@ fn NSOpenStepRootDirectory(_env: &mut Environment) -> id {
 
 fn NSUserName(_env: &mut Environment) -> id {
     // Return a default username
-    let username = ns_string::from_rust_string(_env, String::from("touchHLE_user"));
+    let username = ns_string::from_rust_string(_env, String::from("PomeHLE_user"));
     autorelease(_env, username)
 }
 

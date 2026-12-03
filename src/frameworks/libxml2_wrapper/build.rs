@@ -180,7 +180,7 @@ fn main() {
     }
     cc_build.define("LIBXML_STATIC", Some("1"));
     cc_build.warnings(false);
-    cc_build.compile("Podroid_libxml2_shim");
+    cc_build.compile("PomeHLE_libxml2_shim");
 
     println!(
         "cargo:rerun-if-changed={}",

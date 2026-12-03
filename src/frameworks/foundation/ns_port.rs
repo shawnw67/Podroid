@@ -24,7 +24,7 @@
 //! forMode:NSDefaultRunLoopMode];
 //! ```
 //!
-//! touchHLE has no Mach kernel, so there is no real Mach port to wrap.
+//! PomeHLE has no Mach kernel, so there is no real Mach port to wrap.
 //! What apps actually rely on is:
 //! - `+port`/`+new`/`alloc`+`init` returning a real, retainable object
 //!   (previously this returned nil, and `[NSMachPort new]` logged
@@ -139,7 +139,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<NSMachPortHostObject>(this).delegate = delegate;
 }
 
-// Run-loop scheduling. touchHLE's run loop has no port-message sources;
+// Run-loop scheduling. PomeHLE's run loop has no port-message sources;
 // these only need to be safely callable. The retain/release pair mirrors
 // the ownership the real run loop would take on the scheduled port.
 - (())scheduleInRunLoop:(id)_run_loop forMode:(id)_mode {

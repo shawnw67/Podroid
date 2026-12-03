@@ -14,9 +14,9 @@ plugins {
     id("org.jetbrains.kotlin.android") version("2.0.21")
 }
 
-fun runTouchHLEVersionTool(wantBranding: Boolean): String {
+fun runPomeHLEVersionTool(wantBranding: Boolean): String {
     val output = providers.exec {
-        commandLine("cargo", "run", "--package", "Podroid_version")
+        commandLine("cargo", "run", "--package", "PomeHLE_version")
         if (wantBranding) {
             args("--", "--branding")
         }
@@ -25,19 +25,19 @@ fun runTouchHLEVersionTool(wantBranding: Boolean): String {
     return output
 }
 
-fun getTouchHLEBranding(): String {
-    return runTouchHLEVersionTool(/* wantBranding: */ true)
+fun getPomeHLEBranding(): String {
+    return runPomeHLEVersionTool(/* wantBranding: */ true)
 }
 
-fun getTouchHLEVersionName(): String {
-    return runTouchHLEVersionTool(/* wantBranding: */ false)
+fun getPomeHLEVersionName(): String {
+    return runPomeHLEVersionTool(/* wantBranding: */ false)
 }
 
 android {
     // NDK r28+ links 64-bit ELF LOAD segments aligned to 16 KB by default,
     // which is required on Android devices with a 16 KB page size. Older NDKs
     // (e.g. r25) only produce 4 KB aligned libraries, which the OS refuses to
-    // load. 16 KB alignment for libPodroid.so/libSDL2.so is additionally
+    // load. 16 KB alignment for libPomeHLE.so/libSDL2.so is additionally
     // enforced via the rustflags in .cargo/config.toml.
     ndkVersion = "28.2.13676358"
     compileSdk = 36
@@ -45,20 +45,20 @@ android {
         buildConfig = true
     }
     defaultConfig {
-        val branding = getTouchHLEBranding()
+        val branding = getPomeHLEBranding()
         // Must match src/paths.rs.
         if (branding == "UF") {
-            applicationId = "org.podroid.android"
+            applicationId = "org.pomehle.android"
         } else {
-            applicationId = "org.podroid.android"
+            applicationId = "org.pomehle.android"
             if (!branding.isEmpty()) {
                 applicationIdSuffix = branding.lowercase()
             }
         }
-        resValue("string", "app_name", "Podroid")
-        buildConfigField("String", "APP_NAME", "\"Podroid\"")
+        resValue("string", "app_name", "PomeHLE")
+        buildConfigField("String", "APP_NAME", "\"PomeHLE\"")
         buildConfigField("int", "APP_ICON", "R.mipmap.ic_launcher")
-        versionName = getTouchHLEVersionName()
+        versionName = getPomeHLEVersionName()
 
         minSdk = 29 // Android 10
         targetSdk = 36
@@ -67,10 +67,10 @@ android {
                 arguments("APP_PLATFORM=android-29")
                 // abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
                 // Only 'arm64-v8a' and 'x86_64' are supported by dynarmic
-                // and hence touchHLE. The 'x86_64' build works, but the main
+                // and hence PomeHLE. The 'x86_64' build works, but the main
                 // use for that would be the emulator in Android Studio, and
                 // its OpenGL ES implementations don't seem to work properly
-                // with touchHLE, so we disable it to reduce build time and
+                // with PomeHLE, so we disable it to reduce build time and
                 // avoid shipping stuff we haven't meaningfully tested.
                 // Make sure this matches the cargoNdk targets below.
                 abiFilters("arm64-v8a")
@@ -88,14 +88,14 @@ android {
     // Release builds are signed with a fixed key when one is provided (see the
     // GitHub Actions workflow), so newer APKs can be installed over older ones.
     // Otherwise the debug key is used, which differs between machines.
-    val releaseKeystore = System.getenv("TOUCHHLE_KEYSTORE_FILE")
+    val releaseKeystore = System.getenv("POMEHLE_KEYSTORE_FILE")
     signingConfigs {
         if (!releaseKeystore.isNullOrEmpty()) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("TOUCHHLE_KEYSTORE_PASSWORD")
-                keyAlias = "touchhle-uf"
-                keyPassword = System.getenv("TOUCHHLE_KEYSTORE_PASSWORD")
+                storePassword = System.getenv("POMEHLE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("POMEHLE_KEY_ALIAS") ?: "pomehle"
+                keyPassword = System.getenv("POMEHLE_KEYSTORE_PASSWORD")
             }
         }
     }
@@ -167,7 +167,7 @@ android {
     lint {
         abortOnError = false
     }
-    namespace = "org.podroid.android"
+    namespace = "org.pomehle.android"
 }
 
 cargoNdk {
@@ -176,7 +176,7 @@ cargoNdk {
     // Must match minSdk above.
     apiLevel = 29
     module = ".."
-    librariesNames = arrayListOf("libPodroid.so", "libSDL2.so", "libc++_shared.so")
+    librariesNames = arrayListOf("libPomeHLE.so", "libSDL2.so", "libc++_shared.so")
     extraCargoEnv = mapOf(
         "ANDROID_NDK" to android.ndkDirectory.toString(),
         "ANDROID_NDK_HOME" to android.ndkDirectory.toString(),
@@ -219,7 +219,7 @@ cargoNdk {
         "--lib",
         "--no-default-features",
         "--features",
-        "Podroid_openal_soft_wrapper/static,Podroid_libxml2_wrapper/static,sdl2/bundled"
+        "PomeHLE_openal_soft_wrapper/static,PomeHLE_libxml2_wrapper/static,sdl2/bundled"
     )
 }
 

@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-package org.podroid.android;
+package org.pomehle.android;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -16,19 +16,19 @@ import android.os.Build;
 import android.os.IBinder;
 
 /**
- * A foreground service that runs while touchHLE is open.
+ * A foreground service that runs while PomeHLE is open.
  *
- * When touchHLE is in the background, the app it runs is paused, but any
+ * When PomeHLE is in the background, the app it runs is paused, but any
  * progress that the app hasn't saved yet is only kept as long as Android
- * doesn't kill touchHLE's process. Many phones kill background apps quickly,
+ * doesn't kill PomeHLE's process. Many phones kill background apps quickly,
  * especially ones using a lot of memory. A foreground service (which must show
  * a notification) makes that much less likely. It does nothing else.
  *
- * Everything here is best-effort: if Android doesn't allow it, touchHLE simply
+ * Everything here is best-effort: if Android doesn't allow it, PomeHLE simply
  * works as it would without it.
  */
 public class KeepAliveService extends Service {
-    private static final String CHANNEL_ID = "touchhle_running";
+    private static final String CHANNEL_ID = "pomehle_running";
     private static final int NOTIFICATION_ID = 1;
 
     @Override
@@ -46,10 +46,10 @@ public class KeepAliveService extends Service {
         try {
             startForeground(NOTIFICATION_ID, buildNotification());
         } catch (Throwable e) {
-            // Not allowed right now (e.g. touchHLE is already in the
+            // Not allowed right now (e.g. PomeHLE is already in the
             // background). Keep running as an ordinary service.
         }
-        // If Android kills touchHLE anyway, there's nothing to keep alive.
+        // If Android kills PomeHLE anyway, there's nothing to keep alive.
         return START_NOT_STICKY;
     }
 
@@ -70,7 +70,7 @@ public class KeepAliveService extends Service {
             builder = new Notification.Builder(this);
         }
 
-        // Tapping the notification returns to touchHLE.
+        // Tapping the notification returns to PomeHLE.
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         int pendingIntentFlags = 0;

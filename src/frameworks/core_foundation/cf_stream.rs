@@ -106,7 +106,7 @@ const FILE_OFFSET: &str = "kCFStreamPropertyFileCurrentOffset";
 fn alloc_read_stream(env: &mut Environment) -> CFReadStreamRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CFMemoryReadStream", &mut env.mem);
+        .get_known_class("_PomeHLE_CFMemoryReadStream", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(MemoryReadStream {
@@ -125,7 +125,7 @@ fn alloc_read_stream(env: &mut Environment) -> CFReadStreamRef {
 fn alloc_write_stream(env: &mut Environment) -> CFWriteStreamRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CFMemoryWriteStream", &mut env.mem);
+        .get_known_class("_PomeHLE_CFMemoryWriteStream", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(MemoryWriteStream {
@@ -142,7 +142,7 @@ const kCFStreamErrorDomainCustom: CFStreamErrorDomain = -1;
 // CFStreamErrorDomain
 type CFStreamErrorDomain = i32;
 
-/// Allocate a `_Podroid_CFReadStream` for CFNetwork's dummy handle.
+/// Allocate a `_PomeHLE_CFReadStream` for CFNetwork's dummy handle.
 pub(crate) fn alloc_read_stream_for_cf_network(env: &mut Environment) -> u32 {
     alloc_read_stream(env).to_bits() as _
 }
@@ -193,7 +193,7 @@ pub const CONSTANTS: ConstantExports = &[
 
 pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
-@implementation _Podroid_CFMemoryReadStream: NSObject
+@implementation _PomeHLE_CFMemoryReadStream: NSObject
 - (())scheduleInRunLoop:(id)run_loop forMode:(id)mode {
     CFReadStreamScheduleWithRunLoop(env, this, run_loop, mode);
 }
@@ -241,7 +241,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.dealloc_object(this, &mut env.mem)
 }
 @end
-@implementation _Podroid_CFMemoryWriteStream: NSObject
+@implementation _PomeHLE_CFMemoryWriteStream: NSObject
 - (())scheduleInRunLoop:(id)run_loop forMode:(id)mode {
     CFWriteStreamScheduleWithRunLoop(env, this, run_loop, mode);
 }
@@ -431,7 +431,7 @@ pub fn perform_events(env: &mut Environment, run_loop: id, stream: id, is_write:
 fn allocate_write_stream(env: &mut Environment, buffer: WriteBuffer) -> CFWriteStreamRef {
     let class = env
         .objc
-        .get_known_class("_Podroid_CFMemoryWriteStream", &mut env.mem);
+        .get_known_class("_PomeHLE_CFMemoryWriteStream", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(MemoryWriteStream {
@@ -801,7 +801,7 @@ fn CFReadStreamCreateWithBytesNoCopy(
     };
     let class = env
         .objc
-        .get_known_class("_Podroid_CFMemoryReadStream", &mut env.mem);
+        .get_known_class("_PomeHLE_CFMemoryReadStream", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(MemoryReadStream {
@@ -838,7 +838,7 @@ fn CFReadStreamCreateWithFile(
     let path = ns_string::to_rust_string(env, path).into_owned();
     let class = env
         .objc
-        .get_known_class("_Podroid_CFMemoryReadStream", &mut env.mem);
+        .get_known_class("_PomeHLE_CFMemoryReadStream", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(MemoryReadStream {

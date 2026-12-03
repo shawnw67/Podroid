@@ -35,7 +35,7 @@ fn get_standard_color(
     if let Some(&existing) = env.framework_state.uikit.ui_color.standard_colors.get(&sel) {
         existing
     } else {
-        let new: id = msg_class![env; _Podroid_UIColor_Static alloc];
+        let new: id = msg_class![env; _PomeHLE_UIColor_Static alloc];
         let new: id = msg![env; new initWithRed:r green:g blue:b alpha:a];
         env.framework_state
             .uikit
@@ -236,7 +236,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // Special subclass for standard colors with a static lifetime.
 // See `get_standard_color`.
-@implementation _Podroid_UIColor_Static: UIColor
+@implementation _PomeHLE_UIColor_Static: UIColor
 
 + (id)allocWithZone:(NSZonePtr)_zone {
     let host_object = Box::new(UIColorHostObject {

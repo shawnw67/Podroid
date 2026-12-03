@@ -464,7 +464,7 @@ impl ClassHostObject {
 ///
 /// This function is called when registering classes from the guest app. It
 /// detects certain problematic classes that are, for example, too complex for
-/// touchHLE to currently support, but which can be easily replaced with simple
+/// PomeHLE to currently support, but which can be easily replaced with simple
 /// fakes.
 fn substitute_classes(
     mem: &Mem,
@@ -1232,7 +1232,7 @@ pub fn ___objc_personality_v0(
     context: MutVoidPtr,
 ) -> i32 {
     log!(
-        "___objc_personality_v0 called! Exception handling is not fully implemented in touchHLE.\n\
+        "___objc_personality_v0 called! Exception handling is not fully implemented in PomeHLE.\n\
         version: {}, actions: {}, class: {:x}, object: {:?}, context: {:?}",
         version,
         actions,
@@ -1260,7 +1260,7 @@ pub fn ___objc_personality_v0(
 /// > `method_setImplementation`.
 ///
 /// We model `IMP` as a guest function pointer (the `Method` type returned
-/// by `class_getInstanceMethod` is touchHLE-specific and is not the same
+/// by `class_getInstanceMethod` is PomeHLE-specific and is not the same
 /// representation as `IMP`). The `types` string is captured into
 /// `guest_method_signatures` so that subsequent dispatch through
 /// `methodSignatureForSelector:` can honour it.
@@ -1367,7 +1367,7 @@ pub fn class_copyIvarList(
 /// > If `cls` declares no instance methods, returns `NULL` and `*outCount` is
 /// 0.
 ///
-/// touchHLE's `class_getInstanceMethod` returns the class pointer (it
+/// PomeHLE's `class_getInstanceMethod` returns the class pointer (it
 /// doesn't model real `Method` structs), so we mirror that by writing the
 /// class pointer once per known selector — callers walking the array can
 /// still use the pointers with
@@ -1517,7 +1517,7 @@ pub fn class_copyProtocolList(
 /// >
 /// > Note: this function searches superclasses for implementations.
 ///
-/// In touchHLE's simplified runtime the returned "Method" value is the
+/// In PomeHLE's simplified runtime the returned "Method" value is the
 /// class pointer itself (matching what `class_getInstanceMethod` returns).
 /// Class methods live on the metaclass, so we resolve the metaclass first
 /// and then walk its chain looking for the selector.
@@ -1582,7 +1582,7 @@ pub fn class_getInstanceMethod(
 
 /// `IMP class_getMethodImplementation_stret(Class cls, SEL name)` — same
 /// as above but for selectors whose return type uses `objc_msgSend_stret`
-/// (large struct returns). The IMP slot is the same in touchHLE.
+/// (large struct returns). The IMP slot is the same in PomeHLE.
 pub fn class_getMethodImplementation_stret(
     env: &mut crate::Environment,
     cls: Class,
@@ -1610,7 +1610,7 @@ pub fn class_getMethodImplementation_stret(
 pub fn class_getName(env: &mut crate::Environment, cls: Class) -> ConstPtr<u8> {
     use crate::mem::Ptr;
     if cls.is_null() {
-        // Apple: returns "nil"; touchHLE returns the empty string
+        // Apple: returns "nil"; PomeHLE returns the empty string
         // pointer to keep the call safe.
         return Ptr::null();
     }
@@ -2131,7 +2131,7 @@ pub fn objc_allocateClassPair(
 
 /// `id objc_autorelease(id obj)` — ARC/libobjc fast-path autorelease. objc4
 /// implements it as `obj ? obj->autorelease() : nil`: the object is added to
-/// the current autorelease pool and returned unchanged. touchHLE's
+/// the current autorelease pool and returned unchanged. PomeHLE's
 /// `autorelease` helper does exactly this (with a nil fast path), so we
 /// forward to it. This is the real implementation, not a stub: returning 0
 /// here would hand the guest a nil where it expects its object back.
@@ -2223,7 +2223,7 @@ pub fn objc_copyImageNames(
 
 /// `void objc_disposeClassPair(Class cls)` — destroys a class created
 /// with [`objc_allocateClassPair`] that has not yet been registered.
-/// touchHLE doesn't reclaim class storage, so we just drop the reference
+/// PomeHLE doesn't reclaim class storage, so we just drop the reference
 /// on the floor (Apple's runtime is also lazy about this for very small
 /// allocations).
 /// <https://developer.apple.com/documentation/objectivec/1418912-objc_disposeclasspair>
@@ -2346,7 +2346,7 @@ pub fn objc_readClassPair(_env: &mut crate::Environment, cls: Class, _info: Cons
 }
 
 /// `void objc_registerClassPair(Class cls)` — finalise the registration
-/// of a dynamically created class. touchHLE's [`objc_allocateClassPair`]
+/// of a dynamically created class. PomeHLE's [`objc_allocateClassPair`]
 /// already inserts the class into the runtime tables; the matching
 /// `register` call is therefore a no-op that just publishes the class.
 /// <https://developer.apple.com/documentation/objectivec/1418414-objc_registerclasspair>
@@ -2419,7 +2419,7 @@ pub fn objc_storeStrong(env: &mut crate::Environment, location: crate::mem::MutP
         return;
     }
     let prev = env.mem.read(location);
-    if crate::env_flag_cached!("TOUCHHLE_TRACE_IVARS")
+    if crate::env_flag_cached!("POMEHLE_TRACE_IVARS")
         && TRACE_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 256
     {
         log!(
@@ -2447,7 +2447,7 @@ pub fn objc_storeStrong(env: &mut crate::Environment, location: crate::mem::MutP
 /// *not* want an owning reference (e.g. the result is immediately passed on,
 /// or stored `__unsafe_unretained`): it accepts the autoreleased value and
 /// claims it without adding a retain, balancing the optimised return sequence.
-/// In touchHLE's serialised execution model there is no retain/autorelease
+/// In PomeHLE's serialised execution model there is no retain/autorelease
 /// elision to undo, so the correct behaviour is to return the object
 /// unchanged (and nil-safe). See `objc4` `NSObject.mm`,
 /// `objc_unsafeClaimAutoreleasedReturnValue`.
@@ -2489,7 +2489,7 @@ pub fn protocol_conformsToProtocol(env: &mut crate::Environment, proto: id, othe
 /// SEL aSel, BOOL isRequiredMethod, BOOL isInstanceMethod)`.
 ///
 /// Protocol pointers the guest has are the `protocol_t` structures in its own
-/// binary (touchHLE doesn't fix them up), so this walks their method lists,
+/// binary (PomeHLE doesn't fix them up), so this walks their method lists,
 /// and those of the protocols they adopt. Returns `{NULL, NULL}` if the
 /// method isn't found. Crittercism uses this to find out which
 /// `NSURLConnection` delegate methods to hook; the struct is returned via a

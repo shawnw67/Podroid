@@ -51,7 +51,7 @@ export const Cover: React.FC = () => (
       <Stamp text="0 字节差异" size={70} color={col.red} />
     </Place>
     <Place x={1050} y={960} at={0} tilt={-2} seed="cover-version">
-      <Tag text="UFtouchHLE v0.3.25" size={52} color={col.yellow} />
+      <Tag text="PomeHLE v0.3.25" size={52} color={col.yellow} />
     </Place>
     <Place x={1180} y={120} at={0} tilt={15} seed="cover-star1">
       <Star color={col.yellow} scale={0.6} />

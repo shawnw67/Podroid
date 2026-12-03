@@ -146,10 +146,10 @@ fn CFAllocatorGetContext(env: &mut Environment, allocator: CFAllocatorRef, conte
     let mut words = [0u32; 9];
     words[1] = allocator.to_bits();
     for (index, name, callback) in [
-        (5, "__Podroid_CFAllocator_allocate", allocate),
-        (6, "__Podroid_CFAllocator_reallocate", reallocate),
-        (7, "__Podroid_CFAllocator_deallocate", deallocate),
-        (8, "__Podroid_CFAllocator_preferred", preferred),
+        (5, "__PomeHLE_CFAllocator_allocate", allocate),
+        (6, "__PomeHLE_CFAllocator_reallocate", reallocate),
+        (7, "__PomeHLE_CFAllocator_deallocate", deallocate),
+        (8, "__PomeHLE_CFAllocator_preferred", preferred),
     ] {
         words[index] = env
             .dyld

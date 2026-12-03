@@ -218,7 +218,7 @@ const CONSTANTS: ConstantExports = &[
     ("__objc_empty_vtable", HostConstant::NullPtr),
     ("__objc_empty_cache", HostConstant::NullPtr),
     // Used by the unwinding tables of code that catches Objective-C
-    // exceptions. touchHLE doesn't support unwinding through guest code, so
+    // exceptions. PomeHLE doesn't support unwinding through guest code, so
     // these are only needed for linking.
     ("___objc_personality_v0", HostConstant::NullPtr),
     ("_OBJC_EHTYPE_$_NSException", HostConstant::NullPtr),
@@ -234,7 +234,7 @@ fn objc_enumerationMutation(env: &mut Environment, object: id) {
     );
 }
 
-/// `@throw`. touchHLE can't unwind guest code to a `@catch` block, so throwing
+/// `@throw`. PomeHLE can't unwind guest code to a `@catch` block, so throwing
 /// an exception ends the app, with the exception's details.
 fn objc_exception_throw(env: &mut Environment, exception: id) {
     let class: Class = msg![env; exception class];
