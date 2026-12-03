@@ -1095,6 +1095,37 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)componentsJoinedByString:(id)separator { // NSString*
+    // This is NSArray's method, but some games (Inotia 2 while confirming a
+    // character name) reach it with an NSString receiver: something that
+    // should have been an array was handed to the game as a string. Joining a
+    // single-element array is the same as returning that element, so return
+    // the receiver unchanged to keep the game running, and log the mismatch
+    // so the real cause can be tracked down from user logs.
+    log!(
+        "Warning: [(NSString*) {:?} componentsJoinedByString:{:?}] receiver is a string, not an array; returning it unchanged",
+        this,
+        separator
+    );
+    let copy: id = msg![env; this copy];
+    autorelease(env, copy)
+}
+
+- (id)stringByReplacingCharactersInRange:(NSRange)range
+                              withString:(id)replacement { // NSString*
+    // Used by -textField:shouldChangeCharactersInRange:replacementString:
+    // implementations (Inotia 2's character naming screen does this) to build
+    // the edited text. Clamp like -substringWithRange: does, since PomeHLE
+    // doesn't raise NSRangeException.
+    let length: NSUInteger = msg![env; this length];
+    let start = range.location.min(length);
+    let end = range.location.saturating_add(range.length).min(length);
+    let left: id = msg![env; this substringToIndex:start];
+    let right: id = msg![env; this substringFromIndex:end];
+    let joined: id = msg![env; left stringByAppendingString:replacement];
+    msg![env; joined stringByAppendingString:right]
+}
+
 - (id)stringByReplacingOccurrencesOfString:(id)target // NSString*
                                 withString:(id)replacement { // NSString*
     let length: NSUInteger = msg![env; this length];

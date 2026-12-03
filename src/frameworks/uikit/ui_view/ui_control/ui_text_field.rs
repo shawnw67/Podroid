@@ -319,9 +319,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 pub fn handle_text(env: &mut Environment, text_field: id, text: String) {
     log_dbg!("Calling handle_text for {:?} with '{}'", text_field, text);
+    // SDL_TEXTINPUT can deliver more than one character per event: Android
+    // IMEs commit a whole word (or a composed sequence) at once, so accept any
+    // non-empty string here rather than assuming a single UTF-16 unit.
+    if text.is_empty() {
+        return;
+    }
     let txt = ns_string::from_rust_string(env, text);
-    let txt_len: NSUInteger = msg![env; txt length];
-    assert_eq!(txt_len, 1);
 
     let text_label = env
         .objc
@@ -380,9 +384,15 @@ pub fn handle_backspace(env: &mut Environment, text_field: id) {
     if len == 0 {
         return;
     }
+    // Delete a whole character, not a single UTF-16 unit, so a backspace on an
+    // astral character (surrogate pair) doesn't leave a lone surrogate behind.
+    let last_char_len: NSUInteger = ns_string::to_rust_string(env, curr_text)
+        .chars()
+        .last()
+        .map_or(1, |c| c.len_utf16() as NSUInteger);
     let range = NSRange {
-        location: len - 1,
-        length: 1,
+        location: len - last_char_len,
+        length: last_char_len,
     };
     let empty = ns_string::get_static_str(env, "");
 
@@ -399,7 +409,7 @@ pub fn handle_backspace(env: &mut Environment, text_field: id) {
         || !responds
         || msg![env; delegate textField:text_field shouldChangeCharactersInRange:range replacementString:empty];
     if should {
-        let new_text: id = msg![env; curr_text substringToIndex:(len-1)];
+        let new_text: id = msg![env; curr_text substringToIndex:(len - last_char_len)];
         log_dbg!(
             "handle_backspace, new_text: {}",
             ns_string::to_rust_string(env, new_text)

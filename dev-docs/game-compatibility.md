@@ -291,8 +291,55 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 - 仍可能残留的一次性开销：首次执行怪物 AI/动画代码时的 dynarmic JIT
   编译。若并行解码后仍有轻微停顿，需要单独加 JIT 编译诊断来区分。
 
+### 2026-12-03 INOTIA2-003（角色命名：缺 selector + 多字符输入断言）
+
+- 反馈（samsung SM-A356E / Android 17 / PomeHLE v1.4.0）：Inotia 2 在角色
+  命名输入框敲字后崩溃。日志末段先有三条 UITextField TODO（
+  `setBorderStyle:3` / `setKeyboardType:0` / `setReturnKeyType:9`）。
+- 第一处：`_PomeHLE_NSString_CFConstantString_UTF8` 不响应
+  `stringByReplacingCharactersInRange:withString:`（原 v1.4.0 未实现）。
+  游戏在 `textField:shouldChangeCharactersInRange:replacementString:` 里
+  用它拼编辑后的文本。补在 `ns_string.rs` 的 NSString 实现中：对 range
+  做 clamp（与 `substringWithRange:` 一致，不抛 NSRangeException），再用
+  `substringToIndex:` / `substringFromIndex:` / `stringByAppendingString:`
+  组合；length 为 0 时即纯插入。
+- 第二处（补完上面后在真机复测暴露）：`ui_text_field::handle_text` 里
+  `assert_eq!(txt_len, 1)` 假定宿主一次只送一个 UTF-16 单元。文本经
+  SDL_TEXTINPUT 进来，Android 输入法 commitText 会把整词（或整段组合）
+  一次提交，四字符就触发断言（`left: 4, right: 1`）。
+- 修复：`handle_text` 接受任意非空串，整段作为 replacementString，range
+  取 (当前长度, 0)；空串直接返回。`handle_backspace` 同时改成按
+  `char` 边界删除（`len_utf16`），避免对代理对只删半个单元。
+- 验证：`cargo build`、`cargo test --lib`（327 passed / 1 ignored）、
+  `format.sh --check`、`lint.sh` 均通过。真机命名流程待复测。
+
+### 2026-12-03 INOTIA2-004（默认名字确认时字符串被当数组用）
+
+- 反馈（samsung SM-A356E / Android 17 / PomeHLE v1.4.0）：角色命名界面
+  直接确认默认名字后崩溃。
+- 日志末端：`Panic at src/objc/messages.rs:244: Object 0x30023740 (class
+  "_PomeHLE_NSString") does not respond to selector
+  "componentsJoinedByString:"!`。崩溃前依次有 `Inotia2[0] en`、
+  `fileSystemAttributesAtPath:`、三次 Flurry `logEvent:`、首次
+  `glTexParameteri`/`glScissor`。
+- 分析：`componentsJoinedByString:` 是 NSArray 的方法，真机上接收者一定
+  是数组；PomeHLE 里它却是 `_PomeHLE_NSString` 实例。也就是某个本该返回
+  NSArray 的 API 把 NSString 交给了游戏，或游戏手里的数组对象被字符串
+  顶替（引用计数/对象重用）。`componentsSeparatedByString:`、
+  `pathComponents`、`NSSearchPathForDirectoriesInDomains`、
+  `preferredLocalizations` 等常见来源都已确认返回数组，暂未定位到具体
+  调用点；反馈用户在另一台设备上，无法本地复现，先做容错。
+- 修复（容错，非根因）：在 NSString 上实现
+  `componentsJoinedByString:`，返回接收者自身的 copy 并打印警告。单元素
+  数组 join 的结果本来就等于该元素本身，所以名字路径能继续；警告行会记
+  录接收者与分隔符，便于后续结合用户日志定位真正的类型错误。
+- 验证：`cargo build`、`cargo test --lib`（327 passed / 1 ignored）、
+  `format.sh --check`、`lint.sh` 均通过。真机验证待反馈用户。
+
 ### 待验证
 
+- Inotia 2 默认名字确认后是否还能继续进入游戏（INOTIA2-004）。
+- Inotia 2 角色命名：输入、退格、确认后名字带进游戏（INOTIA2-003）。
 - 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。
 - 各游戏 L3 关卡存档可恢复（本次重启测试已清过应用数据）。
 - 前台视频 `MC4 调试记录.mov`。
