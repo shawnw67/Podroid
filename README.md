@@ -220,6 +220,8 @@ touchHLE 自身源码采用 **Mozilla Public License 2.0**；由于依赖的许�
 
 Robert Junn Robillos（Inotia 2 兼容性反馈）
 
+用户 3884917076（MHP2G 大型怪物卡顿反馈）
+
 **AI 协作**（Anthropic Claude，参与了本分支的部分改动）
 
 <a href="https://github.com/claude" title="Claude (AI)"><img src="https://github.com/claude.png?size=96" width="48" height="48" alt="Claude"></a>

@@ -222,6 +222,8 @@ Some changes in this fork are AI-assisted (Anthropic Claude). The commits involv
 
 Robert Junn Robillos (Inotia 2 compatibility reports)
 
+User 3884917076 (MHP2G large-monster stutter report)
+
 **AI collaborator** (Anthropic Claude, involved in some of this fork's changes)
 
 <a href="https://github.com/claude" title="Claude (AI)"><img src="https://github.com/claude.png?size=96" width="48" height="48" alt="Claude"></a>
