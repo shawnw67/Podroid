@@ -35,17 +35,14 @@ fn NSClassFromString(env: &mut Environment, string: id) -> Class {
     // TODO: avoid copy?
     let string = ns_string::to_rust_string(env, string);
 
-    // AdSupport is not provided. P2G probes this optional framework on iOS 7.
-    if string == "ASIdentifierManager" {
-        return nil;
-    }
-
-    // While this method is supposed to return nil if the class is not found,
-    // touchHLE is missing many classes that apps might expect to be present,
-    // so this could be troublesome. So, let's use get_known_class, which panics
-    // when it can't find the class. We could except certain classes or apps if
-    // we need to.
-    env.objc.get_known_class(&string, &mut env.mem)
+    // Per Apple's documentation, NSClassFromString() returns the class object
+    // named by the string, or nil if no class by that name is currently loaded.
+    // Apps use this for optional framework/SDK feature detection (e.g. Digits,
+    // ASIdentifierManager), so return nil instead of panicking or installing a
+    // placeholder.
+    env.objc
+        .try_get_known_class(&string, &mut env.mem)
+        .unwrap_or(nil)
 }
 
 /// `Protocol *NSProtocolFromString(NSString *name)`

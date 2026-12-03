@@ -5,7 +5,7 @@
  */
 //! `UILocalNotification`.
 
-use crate::frameworks::foundation::NSInteger;
+use crate::frameworks::foundation::{NSInteger, NSUInteger};
 use crate::objc::{id, objc_classes, todo_objc_setter, ClassExports};
 
 pub const CLASSES: ClassExports = objc_classes! {
@@ -26,11 +26,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setAlertAction:(id)action { // NSString *
     todo_objc_setter!(this, action);
 }
+- (())setAlertLaunchImage:(id)image { // NSString *
+    todo_objc_setter!(this, image);
+}
+- (())setHasAction:(bool)has_action {
+    todo_objc_setter!(this, has_action);
+}
 - (())setSoundName:(id)name { // NSString *
     todo_objc_setter!(this, name);
 }
 - (())setApplicationIconBadgeNumber:(NSInteger)badge_number {
     todo_objc_setter!(this, badge_number);
+}
+- (())setUserInfo:(id)user_info { // NSDictionary *
+    todo_objc_setter!(this, user_info);
+}
+- (())setRepeatInterval:(NSUInteger)repeat_interval {
+    todo_objc_setter!(this, repeat_interval);
 }
 
 @end

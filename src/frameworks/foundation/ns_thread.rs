@@ -27,12 +27,26 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct State {
     is_multi_threaded: bool,
+    main_thread: Option<id>,
     ns_threads: HashMap<pthread_t, id>,
 }
 impl State {
     fn get(env: &mut Environment) -> &mut Self {
         &mut env.framework_state.foundation.ns_thread
     }
+}
+
+fn get_or_create_main_thread(env: &mut Environment) -> id {
+    if let Some(main_thread) = State::get(env).main_thread {
+        return main_thread;
+    }
+    let ns_thread: id = msg_class![env; NSThread alloc];
+    let ns_thread: id = msg![env; ns_thread init];
+    env.objc
+        .borrow_mut::<NSThreadHostObject>(ns_thread)
+        .thread_id = Some(0);
+    State::get(env).main_thread = Some(ns_thread);
+    ns_thread
 }
 
 struct NSThreadHostObject {
@@ -93,7 +107,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; thread setThreadPriority:priority]
 }
 
++ (id)mainThread {
+    get_or_create_main_thread(env)
+}
+
 + (id)currentThread {
+    if env.current_thread == 0 {
+        return get_or_create_main_thread(env);
+    }
     // TODO: use ThreadId as key for lookup
     // `pthread_self` internally is O(num of threads) time
     let pthread = pthread_self(env);
@@ -230,6 +251,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())setStackSize:(NSUInteger)size {
     env.objc.borrow_mut::<NSThreadHostObject>(this).stack_size = size;
+}
+
+- (bool)isMainThread {
+    env.objc.borrow::<NSThreadHostObject>(this).thread_id == Some(0)
+}
+
+- (bool)isExecuting {
+    let host_object = env.objc.borrow::<NSThreadHostObject>(this);
+    !host_object.finished && host_object.thread_id.is_some()
 }
 
 - (bool)isFinished {

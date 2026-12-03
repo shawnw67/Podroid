@@ -20,10 +20,54 @@ use crate::Environment;
 use std::borrow::Cow;
 
 const NSURLIsExcludedFromBackupKey: &str = "NSURLIsExcludedFromBackupKey";
-pub const CONSTANTS: ConstantExports = &[(
-    "_NSURLIsExcludedFromBackupKey",
-    HostConstant::NSString(NSURLIsExcludedFromBackupKey),
-)];
+pub const CONSTANTS: ConstantExports = &[
+    (
+        "_NSURLIsExcludedFromBackupKey",
+        HostConstant::NSString(NSURLIsExcludedFromBackupKey),
+    ),
+    ("_NSURLNameKey", HostConstant::NSString("NSURLNameKey")),
+    ("_NSURLPathKey", HostConstant::NSString("NSURLPathKey")),
+    (
+        "_NSURLLocalizedNameKey",
+        HostConstant::NSString("NSURLLocalizedNameKey"),
+    ),
+    (
+        "_NSURLIsRegularFileKey",
+        HostConstant::NSString("NSURLIsRegularFileKey"),
+    ),
+    (
+        "_NSURLIsDirectoryKey",
+        HostConstant::NSString("NSURLIsDirectoryKey"),
+    ),
+    (
+        "_NSURLIsSymbolicLinkKey",
+        HostConstant::NSString("NSURLIsSymbolicLinkKey"),
+    ),
+    (
+        "_NSURLIsHiddenKey",
+        HostConstant::NSString("NSURLIsHiddenKey"),
+    ),
+    (
+        "_NSURLFileSizeKey",
+        HostConstant::NSString("NSURLFileSizeKey"),
+    ),
+    (
+        "_NSURLContentModificationDateKey",
+        HostConstant::NSString("NSURLContentModificationDateKey"),
+    ),
+    (
+        "_NSURLCreationDateKey",
+        HostConstant::NSString("NSURLCreationDateKey"),
+    ),
+    (
+        "_NSURLParentDirectoryURLKey",
+        HostConstant::NSString("NSURLParentDirectoryURLKey"),
+    ),
+    (
+        "_NSURLFileResourceTypeKey",
+        HostConstant::NSString("NSURLFileResourceTypeKey"),
+    ),
+];
 
 /// It seems like there's two kinds of NSURLs: ones for file paths, and others.
 /// So far only the former is implemented (TODO).
@@ -429,17 +473,59 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg_class![env; NSURL fileURLWithPath:path]
 }
 
+- (id)URLByAppendingPathExtension:(id)path_extension {
+    let &NSURLHostObject::FileURL { ns_string, .. } = env.objc.borrow(this) else {
+        unimplemented!(); // TODO
+    };
+    let path: id = msg![env; ns_string stringByAppendingPathExtension:path_extension];
+    msg_class![env; NSURL fileURLWithPath:path]
+}
+
+- (id)URLByDeletingPathExtension {
+    let &NSURLHostObject::FileURL { ns_string, .. } = env.objc.borrow(this) else {
+        unimplemented!(); // TODO
+    };
+    let path: id = msg![env; ns_string stringByDeletingPathExtension];
+    msg_class![env; NSURL fileURLWithPath:path]
+}
+
 // TODO: more constructors, more accessors
 
 @end
 
-// A caching layer a top of NSURL, it's OK to stub
-// as we don't have yet a networking support
+// A caching layer on top of NSURL.
 @implementation NSURLCache: NSObject
 + (id)sharedURLCache {
-    // TODO
     nil
 }
++ (())setSharedURLCache:(id)_cache {
+    // Stubbed
+}
+- (id)initWithMemoryCapacity:(NSUInteger)_memory_capacity
+                diskCapacity:(NSUInteger)_disk_capacity
+                    diskPath:(id)_path {
+    this
+}
+- (NSUInteger)memoryCapacity {
+    0
+}
+- (())setMemoryCapacity:(NSUInteger)_capacity {}
+- (NSUInteger)diskCapacity {
+    0
+}
+- (())setDiskCapacity:(NSUInteger)_capacity {}
+- (NSUInteger)currentMemoryUsage {
+    0
+}
+- (NSUInteger)currentDiskUsage {
+    0
+}
+- (())removeAllCachedResponses {}
+- (())removeCachedResponseForRequest:(id)_request {}
+- (id)cachedResponseForRequest:(id)_request {
+    nil
+}
+- (())storeCachedResponse:(id)_cached_response forRequest:(id)_request {}
 @end
 
 };

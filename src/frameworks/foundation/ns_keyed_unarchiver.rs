@@ -46,6 +46,7 @@ struct NSKeyedUnarchiverHostObject {
     /// Instead of reusing the same buffer, we allocate different ones that get
     /// freed on dealloc. A similar behavior has been observed in real iOS.
     temporary_buffers: Vec<MutVoidPtr>,
+    unkeyed_counter: u32,
 }
 impl HostObject for NSKeyedUnarchiverHostObject {}
 
@@ -63,6 +64,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         already_unarchived: Vec::new(),
         delegate: nil,
         temporary_buffers: Vec::new(),
+        unkeyed_counter: 0,
     });
     env.objc.alloc_object(this, unarchiver, &mut env.mem)
 }
@@ -200,6 +202,23 @@ pub const CLASSES: ClassExports = objc_classes! {
         0,
         |value| value.as_signed_integer().unwrap()
     )
+}
+
+- (bool)allowsKeyedCoding {
+    true
+}
+
+- (id)decodeObject {
+    let idx = {
+        let host = env.objc.borrow_mut::<NSKeyedUnarchiverHostObject>(this);
+        let idx = host.unkeyed_counter;
+        host.unkeyed_counter += 1;
+        idx
+    };
+    let key = from_rust_string(env, format!("${idx}"));
+    let obj: id = msg![env; this decodeObjectForKey:key];
+    release(env, key);
+    obj
 }
 
 - (id)decodeObjectForKey:(id)key { // NSString*

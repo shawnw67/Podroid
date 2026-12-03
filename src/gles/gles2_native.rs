@@ -368,12 +368,25 @@ fn patch_shader_for_native_es2(
     let mut extension_lines: Vec<String> = Vec::new();
     let mut body_lines: Vec<String> = Vec::new();
     let mut has_default_float_precision = false;
+    let mut cond_depth: usize = 0;
 
     for line in &lines {
         let trimmed = line.trim();
+        if let Some(after_hash) = trimmed.strip_prefix('#') {
+            let dir = after_hash.trim_start();
+            let kw = dir
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("");
+            if matches!(kw, "if" | "ifdef" | "ifndef") {
+                cond_depth += 1;
+            } else if kw == "endif" {
+                cond_depth = cond_depth.saturating_sub(1);
+            }
+        }
         if trimmed.starts_with("#version") && version_line.is_none() {
             version_line = Some(line.to_string());
-        } else if trimmed.starts_with("#extension") {
+        } else if cond_depth == 0 && trimmed.starts_with("#extension") {
             if !texture_lod_ext_supported && trimmed.contains("GL_EXT_shader_texture_lod") {
                 continue;
             }

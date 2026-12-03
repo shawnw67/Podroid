@@ -2642,15 +2642,25 @@ impl GLES for GLES1OnGL2<'_> {
             target
         ));
         assert!(level >= 0);
-        // OES_depth_texture, used by ES 2.0 apps for shadow maps.
+        // OES_depth_texture & OES_packed_depth_stencil, used by ES 2.0 apps for
+        // shadow maps and depth-stencil attachments.
+        const GL_DEPTH_STENCIL: GLenum = 0x84F9;
+        const GL_UNSIGNED_INT_24_8: GLenum = 0x84FA;
+        const GL_DEPTH24_STENCIL8: GLenum = 0x88F0;
         let depth_texture = self.state.programmable
-            && internalformat as GLenum == gl21::DEPTH_COMPONENT
-            && format == gl21::DEPTH_COMPONENT
-            && (type_ == gl21::UNSIGNED_SHORT || type_ == gl21::UNSIGNED_INT);
+            && ((internalformat as GLenum == gl21::DEPTH_COMPONENT
+                && format == gl21::DEPTH_COMPONENT
+                && (type_ == gl21::UNSIGNED_SHORT || type_ == gl21::UNSIGNED_INT))
+                || ((internalformat as GLenum == GL_DEPTH_STENCIL
+                    || internalformat as GLenum == GL_DEPTH24_STENCIL8)
+                    && format == GL_DEPTH_STENCIL
+                    && type_ == GL_UNSIGNED_INT_24_8));
         // APPLE_texture_format_BGRA8888 uses BGRA as the internal format,
         // which desktop OpenGL only accepts as the format of the data.
         let internalformat = if format == gl21::BGRA {
             gl21::RGBA as GLint
+        } else if internalformat as GLenum == GL_DEPTH_STENCIL {
+            GL_DEPTH24_STENCIL8 as GLint
         } else {
             internalformat
         };

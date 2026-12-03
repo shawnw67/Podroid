@@ -195,6 +195,34 @@ pub const CLASSES: ClassExports = objc_classes! {
     date
 }
 
+- (id)dateByAddingTimeInterval:(NSTimeInterval)seconds {
+    msg![env; this addTimeInterval:seconds]
+}
+
+- (id)earlierDate:(id)anotherDate { // NSDate *
+    if anotherDate == nil {
+        return this;
+    }
+    let cmp: NSComparisonResult = msg![env; this compare:anotherDate];
+    if cmp <= 0 { this } else { anotherDate }
+}
+
+- (id)laterDate:(id)anotherDate { // NSDate *
+    if anotherDate == nil {
+        return this;
+    }
+    let cmp: NSComparisonResult = msg![env; this compare:anotherDate];
+    if cmp >= 0 { this } else { anotherDate }
+}
+
+- (bool)isEqualToDate:(id)anotherDate { // NSDate *
+    if anotherDate == nil {
+        return false;
+    }
+    let cmp: NSComparisonResult = msg![env; this compare:anotherDate];
+    cmp == 0
+}
+
 - (NSComparisonResult)compare:(id)anotherDate { // NSDate *
     let host_object = env.objc.borrow::<NSDateHostObject>(this);
     let another_date_host_object = env.objc.borrow::<NSDateHostObject>(anotherDate);

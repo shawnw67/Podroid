@@ -9,7 +9,7 @@ use super::ui_graphics::UIGraphicsGetCurrentContext;
 use crate::font::{Font, TextAlignment, WrapMode};
 use crate::frameworks::core_graphics::cg_bitmap_context::CGBitmapContextDrawer;
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
-use crate::frameworks::foundation::ns_string::to_rust_string;
+use crate::frameworks::foundation::ns_string::{get_static_str, to_rust_string};
 use crate::frameworks::foundation::NSInteger;
 use crate::objc::autorelease;
 use crate::objc::{id, msg, objc_classes, ClassExports, HostObject};
@@ -266,6 +266,56 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)fontWithSize:(CGFloat)size {
     let kind = env.objc.borrow::<UIFontHostObject>(this).kind;
     get_font_instance(env, kind, size)
+}
+
+- (CGFloat)pointSize {
+    env.objc.borrow::<UIFontHostObject>(this).size
+}
+
+- (id)fontName {
+    let name = match env.objc.borrow::<UIFontHostObject>(this).kind {
+        FontKind::MonoRegular => "Courier",
+        FontKind::MonoBold => "Courier-Bold",
+        FontKind::MonoBoldItalic => "Courier-BoldOblique",
+        FontKind::MonoItalic => "Courier-Oblique",
+        FontKind::SansRegular => "Helvetica",
+        FontKind::SansBold => "Helvetica-Bold",
+        FontKind::SansBoldItalic => "Helvetica-BoldOblique",
+        FontKind::SansItalic => "Helvetica-Oblique",
+        FontKind::SerifRegular => "TimesNewRomanPSMT",
+        FontKind::SerifBold => "TimesNewRomanPS-BoldMT",
+        FontKind::SerifBoldItalic => "TimesNewRomanPS-BoldItalicMT",
+        FontKind::SerifItalic => "TimesNewRomanPS-ItalicMT",
+    };
+    get_static_str(env, name)
+}
+
+- (id)familyName {
+    let family = match env.objc.borrow::<UIFontHostObject>(this).kind {
+        FontKind::MonoRegular
+        | FontKind::MonoBold
+        | FontKind::MonoBoldItalic
+        | FontKind::MonoItalic => "Courier",
+        FontKind::SansRegular
+        | FontKind::SansBold
+        | FontKind::SansBoldItalic
+        | FontKind::SansItalic => "Helvetica",
+        FontKind::SerifRegular
+        | FontKind::SerifBold
+        | FontKind::SerifBoldItalic
+        | FontKind::SerifItalic => "Times New Roman",
+    };
+    get_static_str(env, family)
+}
+
+- (CGFloat)capHeight {
+    let ascender: CGFloat = msg![env; this ascender];
+    ascender * 0.7
+}
+
+- (CGFloat)xHeight {
+    let ascender: CGFloat = msg![env; this ascender];
+    ascender * 0.5
 }
 
 - (CGFloat)ascender {

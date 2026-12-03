@@ -257,13 +257,31 @@ fn translate_glsl_es_with_version(source: &str, version_directive: &'static str)
     let mut out = String::with_capacity(source.len() + 32);
     let mut emitted_version = false;
 
-    // Collect #extension directives to hoist them right after #version.
-    // Desktop GLSL requires #extension before any non-preprocessor tokens.
+    // Collect top-level #extension directives to hoist them right after
+    // #version. Desktop GLSL requires #extension before any non-preprocessor
+    // tokens. Conditional #extension directives inside #if/#ifdef/#ifndef
+    // blocks must stay inside their guard so optional `: require` extensions
+    // (e.g. Real Racing 3's `#ifdef FRAMEBUFFER_FETCH`) do not fail compilation
+    // when the guard macro is undefined.
     let mut extension_lines: Vec<String> = Vec::new();
     let mut body_lines: Vec<String> = Vec::new();
+    let mut cond_depth: usize = 0;
 
     for raw_line in source.lines() {
         let trimmed = raw_line.trim_start();
+
+        if let Some(after_hash) = trimmed.strip_prefix('#') {
+            let dir = after_hash.trim_start();
+            let kw = dir
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("");
+            if matches!(kw, "if" | "ifdef" | "ifndef") {
+                cond_depth += 1;
+            } else if kw == "endif" {
+                cond_depth = cond_depth.saturating_sub(1);
+            }
+        }
 
         if !emitted_version {
             if trimmed.starts_with("#version") {
@@ -275,8 +293,9 @@ fn translate_glsl_es_with_version(source: &str, version_directive: &'static str)
             }
         }
 
-        // Collect #extension directives separately so we can hoist them.
-        if trimmed.starts_with("#extension") {
+        // Collect top-level #extension directives separately so we can hoist
+        // them.
+        if cond_depth == 0 && trimmed.starts_with("#extension") {
             // Strip GL_EXT_shader_texture_lod extension — desktop GLSL
             // 1.20/3.30 doesn't have this extension (texture2DLod is built-in
             // in 1.30+).

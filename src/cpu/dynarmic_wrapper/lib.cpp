@@ -154,8 +154,13 @@ private:
     } else if (exception == Dynarmic::A32::Exception::Breakpoint) {
       cpu->HaltExecution(HaltReasonBreakpoint);
     } else {
-      std::fprintf(stderr, "ExceptionRaised: unexpected exception %u at %x\n",
-                   unsigned(exception), pc);
+      auto regs = cpu->Regs();
+      std::uint32_t word = MemoryRead32(pc & ~3u);
+      std::fprintf(stderr,
+                   "ExceptionRaised: unexpected exception %u at %x (word=%08x "
+                   "cpsr=%08x lr=%x sp=%x r0=%x r1=%x r2=%x r3=%x)\n",
+                   unsigned(exception), pc, word, cpu->Cpsr(), regs[14],
+                   regs[13], regs[0], regs[1], regs[2], regs[3]);
       abort();
     }
   }

@@ -30,6 +30,12 @@ pub(super) fn CFNotificationCenterGetLocalCenter(env: &mut Environment) -> CFNot
     msg_class![env; NSNotificationCenter defaultCenter]
 }
 
+pub(super) fn CFNotificationCenterGetDarwinNotifyCenter(
+    env: &mut Environment,
+) -> CFNotificationCenterRef {
+    msg_class![env; NSNotificationCenter defaultCenter]
+}
+
 /// `name == nil` means "any name", both when observing and when removing.
 fn cf_name_to_option(env: &mut Environment, name: CFStringRef) -> Option<Cow<'static, str>> {
     if name == nil {
@@ -175,6 +181,7 @@ fn post_notification(
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFNotificationCenterGetLocalCenter()),
+    export_c_func!(CFNotificationCenterGetDarwinNotifyCenter()),
     export_c_func!(CFNotificationCenterAddObserver(_, _, _, _, _, _)),
     export_c_func!(CFNotificationCenterRemoveObserver(_, _, _, _)),
     export_c_func!(CFNotificationCenterRemoveEveryObserver(_, _)),

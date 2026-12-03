@@ -101,6 +101,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<ErrorHostObject>(this).code
 }
 - (id)domain {env.objc.borrow::<ErrorHostObject>(this).domain}
+- (id)userInfo {
+    env.objc.borrow::<ErrorHostObject>(this).user_info
+}
+- (id)localizedRecoverySuggestion {
+    let user_info = env.objc.borrow::<ErrorHostObject>(this).user_info;
+    let key = ns_string::get_static_str(env, "NSLocalizedRecoverySuggestion");
+    msg![env; user_info objectForKey:key]
+}
+- (id)localizedRecoveryOptions {
+    let user_info = env.objc.borrow::<ErrorHostObject>(this).user_info;
+    let key = ns_string::get_static_str(env, "NSLocalizedRecoveryOptions");
+    msg![env; user_info objectForKey:key]
+}
+- (id)copyWithZone:(NSZonePtr)_zone {
+    retain(env, this)
+}
 
 @end
 
@@ -122,5 +138,39 @@ pub const CONSTANTS: ConstantExports = &[
     (
         "_NSOSStatusErrorDomain",
         HostConstant::NSString(NSOSStatusErrorDomain),
+    ),
+    (
+        "_NSLocalizedRecoverySuggestionErrorKey",
+        HostConstant::NSString("NSLocalizedRecoverySuggestion"),
+    ),
+    (
+        "_NSLocalizedRecoveryOptionsErrorKey",
+        HostConstant::NSString("NSLocalizedRecoveryOptions"),
+    ),
+    (
+        "_NSUnderlyingErrorKey",
+        HostConstant::NSString("NSUnderlyingError"),
+    ),
+    (
+        "_NSURLErrorDomain",
+        HostConstant::NSString("NSURLErrorDomain"),
+    ),
+    (
+        "_NSURLErrorFailingURLStringErrorKey",
+        HostConstant::NSString("NSErrorFailingURLStringKey"),
+    ),
+    ("_NSURLErrorKey", HostConstant::NSString("NSURL")),
+    ("_NSFilePathErrorKey", HostConstant::NSString("NSFilePath")),
+    (
+        "_NSPOSIXErrorDomain",
+        HostConstant::NSString("NSPOSIXErrorDomain"),
+    ),
+    (
+        "_NSMachErrorDomain",
+        HostConstant::NSString("NSMachErrorDomain"),
+    ),
+    (
+        "_NSStreamDataWrittenToMemoryStreamKey",
+        HostConstant::NSString("kCFStreamPropertyDataWritten"),
     ),
 ];

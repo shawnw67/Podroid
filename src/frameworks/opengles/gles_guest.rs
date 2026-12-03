@@ -728,7 +728,17 @@ fn glGetString(env: &mut Environment, name: GLenum) -> ConstPtr<GLubyte> {
     // We therefore branch on the *currently-bound context's* API instead of
     // hard-coding the ES 1.1 strings. The cache is keyed by `(is_es2, name)`
     // because the two profiles share the same `name` enum values.
-    let is_es2 = with_ctx_and_mem(env, |gles, _mem| gles.is_es2());
+    let is_es2 = env
+        .framework_state
+        .opengles
+        .current_ctx_for_thread(env.current_thread)
+        .is_some_and(|ctx| {
+            env.objc
+                .borrow::<super::eagl::EAGLContextHostObject>(ctx)
+                .api
+                == 2
+        })
+        || with_ctx_and_mem(env, |gles, _mem| gles.is_es2());
 
     if let Some(&str) = env
         .framework_state
@@ -5329,6 +5339,59 @@ fn glGetActiveUniform(
         }
     });
 }
+fn glGetAttachedShaders(
+    env: &mut Environment,
+    program: GLuint,
+    maxCount: GLsizei,
+    count: MutPtr<GLsizei>,
+    shaders: MutPtr<GLuint>,
+) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        if maxCount <= 0 {
+            if !count.is_null() {
+                mem.write(count, 0);
+            }
+            return;
+        }
+        let mut host_count: GLsizei = 0;
+        let mut buf: Vec<GLuint> = vec![0; maxCount as usize];
+        gles.GetAttachedShaders(program, maxCount, &mut host_count, buf.as_mut_ptr());
+        if !count.is_null() {
+            mem.write(count, host_count);
+        }
+        if !shaders.is_null() && host_count > 0 {
+            let n = (host_count as usize).min(buf.len());
+            for (i, &shader) in buf.iter().take(n).enumerate() {
+                mem.write(shaders + i as u32, shader);
+            }
+        }
+    });
+}
+fn glGetUniformfv(
+    env: &mut Environment,
+    program: GLuint,
+    location: GLint,
+    params: MutPtr<GLfloat>,
+) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        if params.is_null() {
+            return;
+        }
+        let mut buf = [0.0f32; 16];
+        gles.GetUniformfv(program, location, buf.as_mut_ptr());
+        mem.write(params, buf[0]);
+    });
+}
+fn glGetUniformiv(env: &mut Environment, program: GLuint, location: GLint, params: MutPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        if params.is_null() {
+            return;
+        }
+        let mut buf = [0i32; 16];
+        gles.GetUniformiv(program, location, buf.as_mut_ptr());
+        mem.write(params, buf[0]);
+    });
+}
 fn glGetActiveAttrib(
     env: &mut Environment,
     program: GLuint,
@@ -5428,6 +5491,21 @@ fn strip_captain_tomato_shader_precision(source: &str) -> String {
             continue;
         }
 
+        // Some games (e.g. Real Racing 3) write `#define lowp mediump` at the
+        // top of their shaders. Since we already normalize every precision
+        // token to `highp` below, rewriting that directive to
+        // `#define highp highp` produces invalid GLSL (and breaks desktop GL
+        // precision stripping). Drop precision-qualifier `#define` lines.
+        if let Some(rest) = trimmed.strip_prefix("#define") {
+            if rest.starts_with(char::is_whitespace) {
+                let macro_name = rest.split_whitespace().next().unwrap_or("");
+                if matches!(macro_name, "lowp" | "mediump" | "highp") {
+                    lines.push(format!("// {trimmed}"));
+                    continue;
+                }
+            }
+        }
+
         lines.push(replace_precision_tokens(line));
     }
 
@@ -5482,16 +5560,41 @@ fn normalize_shader_preprocessor_whitespace(source: &str) -> String {
 }
 
 fn normalize_asphalt8_shader_source(source: &str) -> String {
-    source
+    // Join lines ending with `||` or `&&` (e.g. Asphalt 8's multiline `#if`
+    // directives) ONLY when the operator is outside a `//` line comment;
+    // joining after a `// ... ||` comment (e.g. Real Racing 3's
+    // `livery_bake.fsh`) swallows the following `#endif` into the comment.
+    let mut joined = String::with_capacity(source.len());
+    let mut lines = source.split('\n').peekable();
+    while let Some(raw_line) = lines.next() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let has_line_comment = line.contains("//");
+        let code_part = match line.find("//") {
+            Some(idx) => &line[..idx],
+            None => line,
+        };
+        let trimmed_code = code_part.trim_end();
+        let trimmed_start = trimmed_code.trim_start();
+        let next_is_directive = lines
+            .peek()
+            .is_some_and(|next| next.trim_start().starts_with('#'));
+        let continues = !has_line_comment
+            && trimmed_start.starts_with('#')
+            && (trimmed_code.ends_with("||") || trimmed_code.ends_with("&&"))
+            && lines.peek().is_some()
+            && !next_is_directive;
+        if continues {
+            joined.push_str(trimmed_code);
+            joined.push(' ');
+        } else {
+            joined.push_str(raw_line);
+            if lines.peek().is_some() {
+                joined.push('\n');
+            }
+        }
+    }
+    joined
         .replace("#endif]", "#endif")
-        .replace("||\r\n", "|| ")
-        .replace("||\n", "|| ")
-        .replace("|| \r\n", "|| ")
-        .replace("|| \n", "|| ")
-        .replace("&&\r\n", "&& ")
-        .replace("&&\n", "&& ")
-        .replace("&& \r\n", "&& ")
-        .replace("&& \n", "&& ")
         .replace("vec3(1,1,1)", "vec3(1.0, 1.0, 1.0)")
         .replace("vec4(0.5, 0, 0, 0)", "vec4(0.5, 0.0, 0.0, 0.0)")
         .replace("vec4(0, 0.5, 0, 0)", "vec4(0.0, 0.5, 0.0, 0.0)")
@@ -5512,34 +5615,64 @@ fn hoist_shader_extension_directives(source: &str) -> String {
     let mut version_line: Option<&str> = None;
     let mut extension_lines: Vec<String> = Vec::new();
     let mut body_lines: Vec<&str> = Vec::new();
+    let mut cond_depth: usize = 0;
     for line in source.split('\n') {
         let trimmed = line.trim_start();
-        // Recognize `#extension` even with whitespace after `#`.
-        let normalized: Option<String> = trimmed.strip_prefix('#').and_then(|after_hash| {
+        if let Some(after_hash) = trimmed.strip_prefix('#') {
             let dir = after_hash.trim_start();
-            if let Some(after_kw) = dir.strip_prefix("extension") {
-                if after_kw.is_empty()
-                    || !after_kw
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-                {
-                    Some(format!("#extension{}", after_kw))
+            if dir.starts_with("if")
+                && dir
+                    .as_bytes()
+                    .get(2)
+                    .is_none_or(|&b| b == b' ' || b == b'\t' || b == b'(' || b == b'd' || b == b'n')
+            {
+                // `#if`, `#ifdef`, `#ifndef`
+                let kw = dir
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap_or("");
+                if matches!(kw, "if" | "ifdef" | "ifndef") {
+                    cond_depth += 1;
+                }
+            } else if dir.starts_with("endif")
+                && dir
+                    .as_bytes()
+                    .get(5)
+                    .is_none_or(|&b| !(b.is_ascii_alphanumeric() || b == b'_'))
+            {
+                cond_depth = cond_depth.saturating_sub(1);
+            }
+        }
+        // Only hoist top-level `#extension` directives; hoisting one out of
+        // `#ifdef FRAMEBUFFER_FETCH` (e.g. Real Racing 3) makes an optional
+        // `: require` extension fail compilation on drivers without it.
+        let normalized: Option<String> = if cond_depth == 0 {
+            trimmed.strip_prefix('#').and_then(|after_hash| {
+                let dir = after_hash.trim_start();
+                if let Some(after_kw) = dir.strip_prefix("extension") {
+                    if after_kw.is_empty()
+                        || !after_kw
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        Some(format!("#extension{}", after_kw))
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
-            } else {
-                None
-            }
-        });
+            })
+        } else {
+            None
+        };
         if let Some(norm) = normalized {
             extension_lines.push(norm);
             continue;
         }
         if version_line.is_none() && trimmed.starts_with("#version") {
             version_line = Some(line);
-        } else if trimmed.starts_with("#extension") {
-            extension_lines.push(line.to_string());
         } else {
             body_lines.push(line);
         }
@@ -9403,6 +9536,9 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glGetProgramiv(_, _, _)),
     export_c_func!(glGetProgramInfoLog(_, _, _, _)),
     export_c_func!(glGetActiveUniform(_, _, _, _, _, _, _)),
+    export_c_func!(glGetAttachedShaders(_, _, _, _)),
+    export_c_func!(glGetUniformfv(_, _, _)),
+    export_c_func!(glGetUniformiv(_, _, _)),
     export_c_func!(glGetActiveAttrib(_, _, _, _, _, _, _)),
     export_c_func!(glShaderSource(_, _, _, _)),
     export_c_func!(glEnableVertexAttribArray(_)),

@@ -73,6 +73,46 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setScalesPageToFit:(bool)_scales {
     // TODO
 }
+- (bool)scalesPageToFit {
+    false
+}
+- (())setMediaPlaybackRequiresUserAction:(bool)_requires {}
+- (bool)mediaPlaybackRequiresUserAction {
+    true
+}
+- (())setAllowsInlineMediaPlayback:(bool)_allows {}
+- (bool)allowsInlineMediaPlayback {
+    false
+}
+- (())setMediaPlaybackAllowsAirPlay:(bool)_allows {}
+- (bool)mediaPlaybackAllowsAirPlay {
+    false
+}
+- (())setSuppressesIncrementalRendering:(bool)_suppresses {}
+- (bool)suppressesIncrementalRendering {
+    false
+}
+- (())setKeyboardDisplayRequiresUserAction:(bool)_requires {}
+- (bool)keyboardDisplayRequiresUserAction {
+    true
+}
+- (())setDataDetectorTypes:(NSUInteger)_types {}
+- (NSUInteger)dataDetectorTypes {
+    0
+}
+- (())setDetectsPhoneNumbers:(bool)_detects {}
+- (bool)detectsPhoneNumbers {
+    false
+}
+- (())reload {}
+- (())goBack {}
+- (())goForward {}
+- (bool)canGoBack {
+    false
+}
+- (bool)canGoForward {
+    false
+}
 - (id)delegate {
     env.objc.borrow::<UIWebViewHostObject>(this).delegate
 }

@@ -326,6 +326,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     res
 }
 
+- (bool)writeToURL:(id)url // NSURL*
+        atomically:(bool)atomically {
+    if url == nil || !msg![env; url isFileURL] {
+        return false;
+    }
+    let path: id = msg![env; url path];
+    msg![env; this writeToFile:path atomically:atomically]
+}
+
 // NSCopying implementation
 - (id)copyWithZone:(NSZonePtr)_zone {
     retain(env, this)

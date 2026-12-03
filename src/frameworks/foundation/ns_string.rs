@@ -1378,10 +1378,25 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     // TODO: write extended attributes about text encoding
     let success: bool = msg![env; data writeToFile:path atomically:use_aux_file];
-    if !success && !error.is_null() {
-        todo!(); // TODO: create an NSError if requested
+    if !error.is_null() {
+        if success {
+            env.mem.write(error, nil);
+        } else {
+            let domain = get_static_str(env, "NSCocoaErrorDomain");
+            let code: NSInteger = 512; // NSFileWriteUnknownError
+            let ns_error: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
+            env.mem.write(error, ns_error);
+        }
     }
     success
+}
+
+- (bool)writeToURL:(id)url // NSURL*
+        atomically:(bool)use_aux_file
+          encoding:(NSStringEncoding)encoding
+             error:(MutPtr<id>)error { // NSError**
+    let path: id = msg![env; url path];
+    msg![env; this writeToFile:path atomically:use_aux_file encoding:encoding error:error]
 }
 
 - (f32)floatValue {

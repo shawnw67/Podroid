@@ -911,6 +911,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     };
 
     let guest_size = (width, height);
+    env.framework_state
+        .opengles
+        .drawable_renderbuffer_sizes
+        .insert(drawable, guest_size);
     let (width, height) = super::p2g_wide::drawable_size(&env.options, width, height);
 
     // Apple's documentation states that the receiver must be the current
@@ -1103,6 +1107,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     // We're presenting to the opaque CAEAGLLayer that covers the screen.
     // We can use the fast path where we skip composition and present directly.
     if drawable == fullscreen_layer {
+        crate::frameworks::core_animation::ca_eagl_layer::clear_presented_pixels(env, drawable);
         log_dbg!(
             "Layer {:?} is the fullscreen layer, presenting renderbuffer {:?} directly (fast path).",
             drawable,

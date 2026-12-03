@@ -469,6 +469,59 @@ pub const CONSTANTS: ConstantExports = &[
         "_kCFStreamPropertyHTTPFinalURL",
         HostConstant::NSString("kCFStreamPropertyHTTPFinalURL"),
     ),
+    // CFStream SSL/TLS properties & security level constants.
+    (
+        "_kCFStreamPropertySSLSettings",
+        HostConstant::NSString("kCFStreamPropertySSLSettings"),
+    ),
+    (
+        "_kCFStreamPropertySSLPeerTrust",
+        HostConstant::NSString("kCFStreamPropertySSLPeerTrust"),
+    ),
+    (
+        "_kCFStreamSSLAllowsAnyRoot",
+        HostConstant::NSString("kCFStreamSSLAllowsAnyRoot"),
+    ),
+    (
+        "_kCFStreamSSLAllowsExpiredCertificates",
+        HostConstant::NSString("kCFStreamSSLAllowsExpiredCertificates"),
+    ),
+    (
+        "_kCFStreamSSLAllowsExpiredRoots",
+        HostConstant::NSString("kCFStreamSSLAllowsExpiredRoots"),
+    ),
+    (
+        "_kCFStreamSSLLevel",
+        HostConstant::NSString("kCFStreamSSLLevel"),
+    ),
+    (
+        "_kCFStreamSSLPeerName",
+        HostConstant::NSString("kCFStreamSSLPeerName"),
+    ),
+    (
+        "_kCFStreamSSLValidatesCertificateChain",
+        HostConstant::NSString("kCFStreamSSLValidatesCertificateChain"),
+    ),
+    (
+        "_kCFStreamSocketSecurityLevelNone",
+        HostConstant::NSString("kCFStreamSocketSecurityLevelNone"),
+    ),
+    (
+        "_kCFStreamSocketSecurityLevelNegotiatedSSL",
+        HostConstant::NSString("kCFStreamSocketSecurityLevelNegotiatedSSL"),
+    ),
+    (
+        "_kCFStreamSocketSecurityLevelTLSv1",
+        HostConstant::NSString("kCFStreamSocketSecurityLevelTLSv1"),
+    ),
+    (
+        "_kCFStreamSocketSecurityLevelSSLv2",
+        HostConstant::NSString("kCFStreamSocketSecurityLevelSSLv2"),
+    ),
+    (
+        "_kCFStreamSocketSecurityLevelSSLv3",
+        HostConstant::NSString("kCFStreamSocketSecurityLevelSSLv3"),
+    ),
     // CFStream error-domain identifiers (also exposed by CoreServices).
     (
         "_kCFStreamErrorDomainHTTP",

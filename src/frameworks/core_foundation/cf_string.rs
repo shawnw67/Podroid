@@ -295,21 +295,19 @@ fn CFStringCreateCopy(
 fn CFStringCreateMutable(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    max_length: CFIndex,
+    _max_length: CFIndex,
 ) -> CFMutableStringRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
-    assert_eq!(max_length, 0);
     msg_class![env; NSMutableString new]
 }
 
 fn CFStringCreateMutableCopy(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    max_length: CFIndex,
+    _max_length: CFIndex,
     the_string: CFStringRef,
 ) -> CFMutableStringRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
-    assert_eq!(max_length, 0);
     msg![env; the_string mutableCopy]
 }
 
@@ -608,8 +606,9 @@ fn CFStringGetBytes(
     max_buf_len: CFIndex,
     used_buf_len: MutPtr<CFIndex>,
 ) -> CFIndex {
-    assert_eq!(loss_byte, 0);
-    assert!(!is_external); // TODO
+    if is_external {
+        log_dbg!("TODO: CFStringGetBytes isExternalRepresentation=true ignored");
+    }
 
     let range_len = range.length;
     let range = NSRange {
@@ -620,12 +619,43 @@ fn CFStringGetBytes(
     let substring: id = msg![env; string substringWithRange:range];
 
     let encoding = CFStringConvertEncodingToNSStringEncoding(env, encoding);
-    let buffer_size: NSUInteger = max_buf_len.try_into().unwrap();
-    let success: bool =
-        ns_string::get_bytes_buffer_inner(env, substring, buffer, buffer_size, encoding, false);
-    assert!(success); // TODO
     let length: NSUInteger = msg![env; substring length];
     assert_eq!(length, u32::try_from(range_len).unwrap());
+
+    if buffer.is_null() {
+        let result_bytes_length: NSUInteger =
+            msg![env; substring lengthOfBytesUsingEncoding:encoding];
+        if !used_buf_len.is_null() {
+            env.mem
+                .write(used_buf_len, result_bytes_length.try_into().unwrap());
+        }
+        return length.try_into().unwrap();
+    }
+
+    let buffer_size: NSUInteger = max_buf_len.max(0).try_into().unwrap();
+    let success: bool =
+        ns_string::get_bytes_buffer_inner(env, substring, buffer, buffer_size, encoding, false);
+    if !success {
+        // Fall back to lossy UTF-8 / ASCII copy up to max_buf_len.
+        let s = ns_string::to_rust_string(env, substring).into_owned();
+        let bytes: Vec<u8> = if loss_byte != 0 && encoding == ns_string::NSASCIIStringEncoding {
+            s.chars()
+                .map(|c| if c.is_ascii() { c as u8 } else { loss_byte })
+                .collect()
+        } else {
+            s.into_bytes()
+        };
+        let to_copy = bytes.len().min(buffer_size as usize) as u32;
+        if to_copy > 0 {
+            env.mem
+                .bytes_at_mut(buffer, to_copy)
+                .copy_from_slice(&bytes[..to_copy as usize]);
+        }
+        if !used_buf_len.is_null() {
+            env.mem.write(used_buf_len, to_copy as CFIndex);
+        }
+        return to_copy as CFIndex;
+    }
 
     if !used_buf_len.is_null() {
         let result_bytes_length: NSUInteger =

@@ -167,7 +167,15 @@ fn AudioSessionSetProperty(
         kAudioSessionProperty_AudioCategory => guest_size_of::<u32>(),
         kAudioSessionProperty_PreferredHardwareIOBufferDuration => guest_size_of::<f32>(),
         kAudioSessionProperty_PreferredHardwareSampleRate => guest_size_of::<f64>(),
-        _ => unimplemented!("Unimplemented property ID: {}", debug_fourcc(in_ID)),
+        // OtherMixableAudioShouldDuck and OverrideCategoryMixWithOthers
+        x if x == fourcc(b"duck") || x == fourcc(b"cmix") => guest_size_of::<u32>(),
+        _ => {
+            log!(
+                "Warning: AudioSessionSetProperty() ignoring unknown property ID: {}",
+                debug_fourcc(in_ID)
+            );
+            return 0;
+        }
     };
     if in_data_size != required_size {
         log!("Warning: AudioSessionSetProperty() failed");

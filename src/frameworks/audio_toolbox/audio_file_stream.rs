@@ -235,6 +235,7 @@ fn describe_format(description: &crate::audio::AudioDescription) -> AudioStreamB
         sample_rate: description.sample_rate,
         format_id: match description.format {
             AudioFormat::LinearPcm { .. } => fourcc(b"lpcm"),
+            AudioFormat::MpegLayer3 => fourcc(b".mp3"),
         },
         format_flags: 0,
         bytes_per_packet: description.bytes_per_packet,
@@ -396,6 +397,7 @@ pub fn AudioFileStreamParseBytes(
     let description = file.audio_description();
     let file_type = match description.format {
         AudioFormat::LinearPcm { .. } => fourcc(b"lpcm"),
+        AudioFormat::MpegLayer3 => fourcc(b"MPG3"),
     };
 
     let host_object = registration(env, in_audio_file_stream).unwrap();

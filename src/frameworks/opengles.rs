@@ -80,6 +80,9 @@ pub struct State {
     /// Errors the app hasn't retrieved with `glGetError` yet, kept for each
     /// context while touchHLE uses it (see [without_leaving_errors]).
     pending_errors: std::collections::HashMap<crate::objc::id, GLenum>,
+    /// Last guest renderbuffer dimensions `(width, height)` allocated via
+    /// `renderbufferStorage:fromDrawable:` for each `CAEAGLLayer`.
+    pub(crate) drawable_renderbuffer_sizes: std::collections::HashMap<crate::objc::id, (u32, u32)>,
 }
 impl State {
     fn current_ctx_for_thread(&mut self, thread: crate::ThreadId) -> &mut Option<crate::objc::id> {

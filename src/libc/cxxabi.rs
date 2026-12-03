@@ -19,6 +19,8 @@ use std::time::Duration;
 pub struct State {
     guards: HashMap<MutPtr<u8>, usize>,
     destructors: Vec<Destructor>,
+    terminate_handler: MutVoidPtr,
+    unexpected_handler: MutVoidPtr,
 }
 
 enum Destructor {
@@ -498,6 +500,22 @@ fn __cxa_pure_virtual(_env: &mut Environment) {
     panic!("App called a pure virtual function");
 }
 
+fn _ZSt13get_terminatev(env: &mut Environment) -> MutVoidPtr {
+    env.libc_state.cxxabi.terminate_handler
+}
+
+fn _ZSt13set_terminatePFvvE(env: &mut Environment, handler: MutVoidPtr) -> MutVoidPtr {
+    std::mem::replace(&mut env.libc_state.cxxabi.terminate_handler, handler)
+}
+
+fn _ZSt14get_unexpectedv(env: &mut Environment) -> MutVoidPtr {
+    env.libc_state.cxxabi.unexpected_handler
+}
+
+fn _ZSt14set_unexpectedPFvvE(env: &mut Environment, handler: MutVoidPtr) -> MutVoidPtr {
+    std::mem::replace(&mut env.libc_state.cxxabi.unexpected_handler, handler)
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(__cxa_pure_virtual()),
     export_c_func!(__cxa_atexit(_, _, _)),
@@ -506,6 +524,10 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(__cxa_guard_acquire(_)),
     export_c_func!(__cxa_guard_release(_)),
     export_c_func!(__cxa_guard_abort(_)),
+    export_c_func!(_ZSt13get_terminatev()),
+    export_c_func!(_ZSt13set_terminatePFvvE(_)),
+    export_c_func!(_ZSt14get_unexpectedv()),
+    export_c_func!(_ZSt14set_unexpectedPFvvE(_)),
 ];
 
 #[cfg(test)]

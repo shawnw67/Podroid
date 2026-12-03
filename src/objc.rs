@@ -24,7 +24,7 @@ use crate::objc::classes::imp_implementationWithBlock;
 use crate::objc::messages::ThreadInitializer;
 use crate::{Environment, MutexId};
 use classes::class_addMethod;
-use classes::class_conformsToProtocol;
+pub use classes::class_conformsToProtocol;
 use classes::class_copyIvarList;
 use classes::class_copyMethodList;
 use classes::class_copyPropertyList;
@@ -33,6 +33,7 @@ use classes::class_getClassMethod;
 use classes::class_getInstanceMethod;
 use classes::class_getMethodImplementation_stret;
 use classes::class_getName;
+pub use classes::class_get_method_imp_ptr;
 use classes::class_isMetaClass;
 use classes::class_respondsToSelector;
 use classes::class_setSuperclass;
@@ -117,7 +118,7 @@ use classes::{
 pub(crate) use messages::objc_msgSend;
 use messages::{objc_msgSendSuper2, objc_msgSend_stret, MsgSendSignature, MsgSendSuperSignature};
 use methods::method_list_t;
-use objects::{objc_object, object_getClass, HostObjectEntry};
+use objects::{objc_object, object_getClass, object_setClass, HostObjectEntry};
 use properties::{
     ivar_list_t, objc_copyStruct, objc_getProperty, objc_setProperty, objc_setProperty_atomic,
     objc_setProperty_atomic_copy, objc_setProperty_nonatomic, objc_setProperty_nonatomic_copy,
@@ -273,6 +274,7 @@ const FUNCTIONS: FunctionExports = &[
     export_c_func!(objc_sync_enter(_)),
     export_c_func!(objc_sync_exit(_)),
     export_c_func!(object_getClass(_)),
+    export_c_func!(object_setClass(_, _)),
     export_c_func!(sel_registerName(_)),
     export_c_func!(___objc_personality_v0(_, _, _, _, _)),
     export_c_func!(class_addMethod(_, _, _, _)),

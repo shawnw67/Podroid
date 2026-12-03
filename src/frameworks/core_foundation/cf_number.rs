@@ -184,6 +184,14 @@ pub const CONSTANTS: ConstantExports = &[
             env.mem.alloc_and_write(num).cast_void().cast_const()
         }),
     ),
+    (
+        "_kCFNull",
+        HostConstant::Custom(|env| {
+            let null: id = msg_class![env; NSNull null];
+            retain(env, null);
+            env.mem.alloc_and_write(null).cast_void().cast_const()
+        }),
+    ),
 ];
 
 pub const FUNCTIONS: FunctionExports = &[

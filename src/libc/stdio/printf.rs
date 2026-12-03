@@ -101,35 +101,34 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
             continue;
         }
 
-        let prepend_sign = if get_format_char(&env.mem, format_char_idx) == b'+' {
-            format_char_idx += 1;
-            true
-        } else {
-            false
-        };
-
-        if get_format_char(&env.mem, format_char_idx) == b'#' {
-            // Alternative form handling
-            format_char_idx += 1;
-            // TODO: other specifiers
-            assert!(get_format_char(&env.mem, format_char_idx) == b'.');
-            // TODO: other cases
-            assert!(get_format_char(&env.mem, format_char_idx + 2) == b'd');
+        let mut prepend_sign = false;
+        let mut alt_form = false;
+        let mut pad_char = ' ';
+        let mut left_justified = false;
+        loop {
+            match get_format_char(&env.mem, format_char_idx) {
+                b'+' => {
+                    prepend_sign = true;
+                    format_char_idx += 1;
+                }
+                b'#' => {
+                    alt_form = true;
+                    format_char_idx += 1;
+                }
+                b'0' => {
+                    pad_char = '0';
+                    format_char_idx += 1;
+                }
+                b'-' => {
+                    left_justified = true;
+                    format_char_idx += 1;
+                }
+                _ => break,
+            }
         }
-
-        let pad_char = if get_format_char(&env.mem, format_char_idx) == b'0' {
-            format_char_idx += 1;
-            '0'
-        } else {
-            ' '
-        };
-
-        let left_justified = if get_format_char(&env.mem, format_char_idx) == b'-' {
-            format_char_idx += 1;
-            true
-        } else {
-            false
-        };
+        if left_justified {
+            pad_char = ' ';
+        }
         let pad_width = if get_format_char(&env.mem, format_char_idx) == b'*' {
             let pad_width = args.next::<i32>(env);
             format_char_idx += 1;
@@ -383,9 +382,17 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                     let uint: u32 = args.next(env);
                     uint.into()
                 };
+                if alt_form && uint != 0 {
+                    res.extend_from_slice(b"0x");
+                }
                 if pad_width > 0 {
                     assert!(precision.is_none()); // TODO
                     let pad_width = pad_width as usize;
+                    let pad_width = if alt_form && uint != 0 {
+                        pad_width.saturating_sub(2)
+                    } else {
+                        pad_width
+                    };
                     if pad_char == '0' && precision.is_none() {
                         write!(&mut res, "{uint:0>pad_width$x}").unwrap();
                     } else {
@@ -422,8 +429,16 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                     let uint: u32 = args.next(env);
                     uint.into()
                 };
+                if alt_form && uint != 0 {
+                    res.extend_from_slice(b"0X");
+                }
                 if pad_width > 0 {
                     let pad_width = pad_width as usize;
+                    let pad_width = if alt_form && uint != 0 {
+                        pad_width.saturating_sub(2)
+                    } else {
+                        pad_width
+                    };
                     if pad_char == '0' && precision.is_none() {
                         write!(&mut res, "{uint:0>pad_width$X}").unwrap();
                     } else {
@@ -458,7 +473,10 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 let pad_width = pad_width as usize;
                 let precision = precision.unwrap_or(6);
 
-                let formatted = f_format(float, pad_width, pad_char, precision);
+                let mut formatted = f_format(float, pad_width, pad_char, precision);
+                if alt_form && precision == 0 && !formatted.contains('.') {
+                    formatted.push('.');
+                }
                 res.extend_from_slice(formatted.as_bytes());
             }
             b'e' => {
@@ -503,10 +521,12 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 if P > X && X >= -4 {
                     let precision: usize = (P - X - 1).try_into().unwrap();
 
-                    let result = f_format(float, pad_width, pad_char, precision);
+                    let mut result = f_format(float, pad_width, pad_char, precision);
+                    if alt_form && !result.contains('.') {
+                        result.push('.');
+                    }
 
-                    // TODO: skip if alternative representation is requested
-                    let trimmed_result = if result.contains('.') {
+                    let trimmed_result = if !alt_form && result.contains('.') {
                         result.trim_end_matches('0').trim_end_matches('.')
                     } else {
                         &result
@@ -909,20 +929,36 @@ where
             break;
         }
         if c != b'%' {
-            let mut cc: u8 = getc_fn(env, subject, src_char_idx).unwrap().into(); // TODO: EOF
+            let Ok(first) = getc_fn(env, subject, src_char_idx) else {
+                if isspace(env, format + format_char_idx - 1) {
+                    continue;
+                }
+                break 'outer;
+            };
+            let mut cc: u8 = first.into();
             if isspace(env, format + format_char_idx - 1) {
                 // "any single whitespace character in the format string
                 // consumes all available consecutive whitespace characters
                 // from the input"
+                let mut hit_eof = false;
                 while isspace_inner(cc) {
                     src_char_idx += 1;
-                    cc = getc_fn(env, subject, src_char_idx).unwrap().into(); // TODO: EOF
+                    match getc_fn(env, subject, src_char_idx) {
+                        Ok(next) => cc = next.into(),
+                        Err(()) => {
+                            hit_eof = true;
+                            break;
+                        }
+                    }
                 }
-                // backtrack one
-                ungetc_fn(env, subject, cc);
+                if !hit_eof {
+                    // backtrack one
+                    ungetc_fn(env, subject, cc);
+                }
                 continue;
             }
             if c != cc {
+                ungetc_fn(env, subject, cc);
                 return matched_args;
             }
             src_char_idx += 1;
@@ -1163,9 +1199,13 @@ where
                 let mut matched = false;
                 // Consume `src` while chars are in the set
                 // (or not in the set if inverted)
-                let mut cc = getc_fn(env, subject, src_char_idx).unwrap().into(); // TODO: EOF
+                let Ok(first) = getc_fn(env, subject, src_char_idx) else {
+                    return if matched_args == 0 { EOF } else { matched_args };
+                };
+                let mut cc: u8 = first.into();
                 src_char_idx += 1;
                 let mut match_count = 0;
+                let mut hit_eof = false;
                 while set.contains(&cc) ^ inverted && cc != b'\0' {
                     matched = true;
                     env.mem.write(dst_ptr, cc);
@@ -1174,10 +1214,18 @@ where
                     if max_width > 0 && match_count == max_width {
                         break;
                     }
-                    cc = getc_fn(env, subject, src_char_idx).unwrap().into(); // TODO: EOF
-                    src_char_idx += 1;
+                    match getc_fn(env, subject, src_char_idx) {
+                        Ok(next) => {
+                            cc = next.into();
+                            src_char_idx += 1;
+                        }
+                        Err(()) => {
+                            hit_eof = true;
+                            break;
+                        }
+                    }
                 }
-                if !(set.contains(&cc) ^ inverted && cc != b'\0') {
+                if !hit_eof && !(set.contains(&cc) ^ inverted && cc != b'\0') {
                     // We need to backtrack one position
                     ungetc_fn(env, subject, cc);
                     src_char_idx -= 1;
@@ -1226,6 +1274,29 @@ where
                     "sscanf_common_generic read %s '{:?}'",
                     env.mem.cstr_at_utf8(orig_dst_ptr)
                 );
+            }
+            b'n' => {
+                match length_modifier {
+                    None | Some("l") => {
+                        let dst: MutPtr<i32> = args.next(env);
+                        env.mem.write(dst, src_char_idx as i32);
+                    }
+                    Some("h") => {
+                        let dst: MutPtr<i16> = args.next(env);
+                        env.mem.write(dst, src_char_idx as i16);
+                    }
+                    Some("hh") => {
+                        let dst: MutPtr<i8> = args.next(env);
+                        env.mem.write(dst, src_char_idx as i8);
+                    }
+                    Some("ll") => {
+                        let dst: MutPtr<i64> = args.next(env);
+                        env.mem.write(dst, src_char_idx as i64);
+                    }
+                    _ => unimplemented!("Length modifier {:?} for %n", length_modifier),
+                }
+                // Per C99 7.19.6.2, %n does not increment the assignment count.
+                continue;
             }
             // TODO: more specifiers
             _ => unimplemented!("Format character '{}'", specifier as char),

@@ -70,19 +70,18 @@ fn CFDataCreateMutable(
     capacity: CFIndex,
 ) -> CFMutableDataRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
-    assert_eq!(capacity, 0); // Nonzero capacity semantics are not implemented.
+    let cap: NSUInteger = capacity.max(0).try_into().unwrap();
     let data: id = msg_class![env; NSMutableData alloc];
-    msg![env; data initWithCapacity:0u32]
+    msg![env; data initWithCapacity:cap]
 }
 
 fn CFDataCreateMutableCopy(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    capacity: CFIndex,
+    _capacity: CFIndex,
     data: CFDataRef,
 ) -> CFMutableDataRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
-    assert_eq!(capacity, 0); // Nonzero capacity semantics are not implemented.
     msg![env; data mutableCopy]
 }
 

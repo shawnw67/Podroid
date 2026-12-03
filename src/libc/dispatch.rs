@@ -17,7 +17,7 @@ use crate::abi::{CallFromHost, GuestFunction};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::libc::semaphore::{host_create_semaphore, sem_t};
 use crate::mem::{ConstPtr, ConstVoidPtr, MutPtr, MutVoidPtr};
-use crate::objc::{id, msg_class, objc_classes, ClassExports};
+use crate::objc::{id, msg_class, objc_classes, ClassExports, TrivialHostObject};
 use crate::Environment;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -181,8 +181,17 @@ fn dispatch_walltime(
     monotonic.clamp(1, i128::from(u64::MAX - 1)) as u64
 }
 
+fn alloc_dispatch_object(env: &mut Environment) -> MutVoidPtr {
+    let class = env
+        .objc
+        .get_known_class("_Podroid_OS_dispatch_object", &mut env.mem);
+    env.objc
+        .alloc_object(class, Box::new(TrivialHostObject), &mut env.mem)
+        .cast_void()
+}
+
 fn new_object(env: &mut Environment, object: DispatchObject) -> MutVoidPtr {
-    let ptr = env.mem.calloc(64);
+    let ptr = alloc_dispatch_object(env);
     env.libc_state.dispatch.objects.insert(ptr, object);
     ptr
 }
@@ -228,7 +237,7 @@ fn invoke_block(env: &mut Environment, block: ConstVoidPtr) {
 
 fn main_queue(env: &mut Environment) -> ConstVoidPtr {
     if env.libc_state.dispatch.main_queue.is_null() {
-        env.libc_state.dispatch.main_queue = env.mem.calloc(64);
+        env.libc_state.dispatch.main_queue = alloc_dispatch_object(env);
     }
     env.libc_state.dispatch.main_queue.cast_const()
 }
@@ -307,6 +316,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     let invoke = block_word(env, this.cast_void().cast_const(), 3);
     let invoke = GuestFunction::from_addr_with_thumb_bit(invoke);
     let (): () = invoke.call_from_host(env, (this,));
+}
+@end
+
+@implementation _Podroid_OS_dispatch_object: NSObject
+- (id)retain {
+    this
+}
+- (())release {}
+- (id)autorelease {
+    this
 }
 @end
 };
@@ -449,7 +468,7 @@ fn release_byref(env: &mut Environment, original: MutVoidPtr) {
 
 fn dispatch_get_global_queue(env: &mut Environment, _identifier: i32, _flags: u32) -> ConstVoidPtr {
     if env.libc_state.dispatch.global_queue.is_null() {
-        env.libc_state.dispatch.global_queue = env.mem.calloc(64);
+        env.libc_state.dispatch.global_queue = alloc_dispatch_object(env);
     }
     env.libc_state.dispatch.global_queue.cast_const()
 }
@@ -511,7 +530,7 @@ fn dispatch_queue_create(
             .to_vec()
     };
     let stored = env.mem.alloc_and_write_cstr(&name).cast_const();
-    let queue = env.mem.calloc(64).cast_const();
+    let queue = alloc_dispatch_object(env).cast_const();
     env.libc_state.dispatch.queue_labels.insert(queue, stored);
     queue
 }

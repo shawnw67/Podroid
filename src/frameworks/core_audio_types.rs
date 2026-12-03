@@ -130,6 +130,17 @@ impl AudioStreamBasicDescription {
                     _reserved: 0,
                 }
             }
+            AudioFormat::MpegLayer3 => AudioStreamBasicDescription {
+                sample_rate,
+                format_id: kAudioFormatMPEGLayer3,
+                format_flags: 0,
+                bytes_per_packet: 0,
+                frames_per_packet,
+                bytes_per_frame: 0,
+                channels_per_frame,
+                bits_per_channel: 0,
+                _reserved: 0,
+            },
         }
     }
 }

@@ -116,11 +116,10 @@ fn CFArrayCreateCopy(
 fn CFArrayCreateMutableCopy(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    capacity: CFIndex,
+    _capacity: CFIndex,
     array: CFArrayRef,
 ) -> CFMutableArrayRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
-    assert_eq!(capacity, 0); // Nonzero capacity semantics are not implemented.
     msg![env; array mutableCopy]
 }
 

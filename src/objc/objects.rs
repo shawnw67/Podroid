@@ -430,3 +430,19 @@ pub(super) fn object_getClass(env: &mut Environment, obj: id) -> Class {
         super::ObjC::read_isa(obj, &env.mem)
     }
 }
+
+pub(super) fn object_setClass(env: &mut Environment, obj: id, cls: Class) -> Class {
+    if obj == nil {
+        return nil;
+    }
+    let old_isa = super::ObjC::read_isa(obj, &env.mem);
+    env.mem.write(obj.cast::<Class>(), cls);
+    env.objc
+        .objects
+        .entry(obj)
+        .or_insert_with(|| HostObjectEntry {
+            host_object: Box::new(super::TrivialHostObject),
+            refcount: Some(NonZeroU32::new(1).unwrap()),
+        });
+    old_isa
+}

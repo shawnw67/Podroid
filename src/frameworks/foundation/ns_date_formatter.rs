@@ -10,7 +10,7 @@
 //! - [Unicode Technical Standard #35](https://unicode.org/reports/tr35/tr35-10.html#Date_Format_Patterns)
 
 use crate::frameworks::core_foundation::time::CFAbsoluteTimeGetGregorianDate;
-use crate::frameworks::foundation::{ns_string, NSInteger, NSTimeInterval};
+use crate::frameworks::foundation::{ns_string, NSInteger, NSTimeInterval, NSUInteger};
 use crate::objc::{
     autorelease, id, msg, msg_class, nil, objc_classes, todo_objc_setter, ClassExports, HostObject,
     NSZonePtr,
@@ -105,6 +105,11 @@ mod tests {
 
 struct NSDateFormatterHostObject {
     date_format: Option<id>,
+    date_style: NSUInteger,
+    time_style: NSUInteger,
+    locale: id,
+    time_zone: id,
+    calendar: id,
 }
 impl HostObject for NSDateFormatterHostObject {}
 
@@ -117,13 +122,54 @@ pub const CLASSES: ClassExports = objc_classes! {
 + (id)allocWithZone:(NSZonePtr)_zone {
     let host_object = Box::new(NSDateFormatterHostObject {
         date_format: None,
+        date_style: 0,
+        time_style: 0,
+        locale: nil,
+        time_zone: nil,
+        calendar: nil,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
+}
+
+- (id)dateFormat {
+    env.objc
+        .borrow::<NSDateFormatterHostObject>(this)
+        .date_format
+        .unwrap_or_else(|| ns_string::get_static_str(env, "yyyy-MM-dd HH:mm:ss"))
 }
 
 - (())setDateFormat:(id)format { // NSString *
     let date_format: id = msg![env; format copy];
     env.objc.borrow_mut::<NSDateFormatterHostObject>(this).date_format = Some(date_format);
+}
+
+- (NSUInteger)dateStyle {
+    env.objc.borrow::<NSDateFormatterHostObject>(this).date_style
+}
+
+- (())setDateStyle:(NSUInteger)style {
+    env.objc.borrow_mut::<NSDateFormatterHostObject>(this).date_style = style;
+}
+
+- (NSUInteger)timeStyle {
+    env.objc.borrow::<NSDateFormatterHostObject>(this).time_style
+}
+
+- (())setTimeStyle:(NSUInteger)style {
+    env.objc.borrow_mut::<NSDateFormatterHostObject>(this).time_style = style;
+}
+
+- (id)locale {
+    let locale = env.objc.borrow::<NSDateFormatterHostObject>(this).locale;
+    if locale != nil {
+        locale
+    } else {
+        msg_class![env; NSLocale currentLocale]
+    }
+}
+
+- (())setLocale:(id)locale {
+    env.objc.borrow_mut::<NSDateFormatterHostObject>(this).locale = locale;
 }
 
 - (())setFormatterBehavior:(NSInteger)behavior {
@@ -136,12 +182,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)timeZone {
+    env.objc.borrow::<NSDateFormatterHostObject>(this).time_zone
+}
+
 - (())setTimeZone:(id)time_zone {
+    env.objc.borrow_mut::<NSDateFormatterHostObject>(this).time_zone = time_zone;
     todo_objc_setter!(this, time_zone);
+}
+
+- (id)calendar {
+    env.objc.borrow::<NSDateFormatterHostObject>(this).calendar
 }
 
 - (())setCalendar:(id)calendar {
     // Date formatting currently uses the Gregorian calendar.
+    env.objc.borrow_mut::<NSDateFormatterHostObject>(this).calendar = calendar;
     todo_objc_setter!(this, calendar);
 }
 
@@ -158,10 +214,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)stringFromDate:(id)date {
-    let &NSDateFormatterHostObject {
-        date_format
-    } = env.objc.borrow(this);
-    let mut format = ns_string::to_rust_string(env, date_format.unwrap()).to_string().clone();
+    if date == nil {
+        return nil;
+    }
+    let date_format = env.objc.borrow::<NSDateFormatterHostObject>(this).date_format;
+    let mut format = match date_format {
+        Some(f) if f != nil => ns_string::to_rust_string(env, f).to_string(),
+        _ => "yyyy-MM-dd HH:mm:ss".to_string(),
+    };
     log_dbg!("date_format before: {:?}", format);
 
     let ti: NSTimeInterval = msg![env; date timeIntervalSinceReferenceDate];
@@ -172,20 +232,44 @@ pub const CLASSES: ClassExports = objc_classes! {
     let hour = greg_date.hours;
     let minute = greg_date.minutes;
     let second = greg_date.seconds;
+    let sec_int = second.trunc() as i32;
+    let millis = ((second - second.trunc()).abs() * 1000.0).floor() as u32 % 1000;
+    let hour12 = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    let ampm = if hour < 12 { "AM" } else { "PM" };
+    let month_short = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .get((month as usize).saturating_sub(1))
+    .copied()
+    .unwrap_or("Jan");
 
-    format = format.replace("yyyy", format!("{year:04}").as_str());
-    format = format.replace("YYYY", format!("{year:04}").as_str());
-    format = format.replace("MM", format!("{month:02}").as_str());
-    format = format.replace("dd", format!("{day:02}").as_str());
-    format = format.replace("HH", format!("{hour:02}").as_str());
-    format = format.replace("mm", format!("{minute:02}").as_str());
-    format = format.replace("ss", format!("{second:02}").as_str());
-
-    for c in format.chars() {
-        if let pattern @ ('A'..='Z' | 'a'..='z') = c {
-            unimplemented!("date string contains unsubstituted format pattern: {pattern}");
-        }
+    format = format.replace("yyyy", &format!("{year:04}"));
+    format = format.replace("YYYY", &format!("{year:04}"));
+    format = format.replace("yy", &format!("{:02}", year % 100));
+    format = format.replace("MMM", month_short);
+    format = format.replace("MM", &format!("{month:02}"));
+    format = format.replace("dd", &format!("{day:02}"));
+    format = format.replace("HH", &format!("{hour:02}"));
+    format = format.replace("hh", &format!("{hour12:02}"));
+    format = format.replace("mm", &format!("{minute:02}"));
+    format = format.replace("ss", &format!("{sec_int:02}"));
+    format = format.replace("SSS", &format!("{millis:03}"));
+    format = format.replace("SS", &format!("{:02}", millis / 10));
+    format = format.replace('S', &format!("{}", millis / 100));
+    format = format.replace("ZZZZ", "+0000");
+    format = format.replace("ZZZ", "+0000");
+    format = format.replace("ZZ", "+0000");
+    format = format.replace("zzz", "GMT");
+    format = format.replace("'T'", "T");
+    format = format.replace("'Z'", "Z");
+    format = format.replace('Z', "+0000");
+    if format.contains(" a") {
+        format = format.replace(" a", &format!(" {ampm}"));
     }
+
     log_dbg!("date_format after: {:?}", format);
 
     let res = ns_string::from_rust_string(env, format);

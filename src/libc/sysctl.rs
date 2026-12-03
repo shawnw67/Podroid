@@ -28,6 +28,7 @@ const KERN_OSVERSION: i32 = 65;
 
 // KERN_PROC
 const KERN_PROC_ALL: i32 = 0;
+const KERN_PROC_PID: i32 = 1;
 
 // CTL_HW
 const HW_MACHINE: i32 = 1;
@@ -67,7 +68,7 @@ static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 20] = [
     (SysCtlNamePath::Length2(CTL_HW, HW_PHYSMEM), "hw.physmem", SysInfoType::Int32(121634816)),
     (SysCtlNamePath::Length2(CTL_HW, HW_USERMEM), "hw.usermem", SysInfoType::Int32(93564928)),
     (SysCtlNamePath::Length2(CTL_HW, HW_MEMSIZE), "hw.memsize", SysInfoType::Int32(121634816)),
-    (SysCtlNamePath::Length2(CTL_HW, HW_PAGESIZE), "hw.pagesize", SysInfoType::Int64(PAGE_SIZE as i64)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_PAGESIZE), "hw.pagesize", SysInfoType::Int32(PAGE_SIZE as i32)),
     // High kernel limits
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSTYPE), "kern.ostype", SysInfoType::String(b"Darwin")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSRELEASE), "kern.osrelease", SysInfoType::String(b"10.0.0d3")),
@@ -189,6 +190,26 @@ fn sysctl(
                 env.mem.read(name + 2),
                 env.mem.read(name + 3),
             );
+            if name0 == CTL_KERN && name1 == KERN_PROC && name2 == KERN_PROC_PID {
+                // Used by Crashlytics / anti-debugger checks (kinfo_proc for a
+                // PID).
+                // Return a zeroed kinfo_proc (P_TRACED == 0) so callers see no
+                // debugger attached.
+                const KINFO_PROC_SIZE_32: GuestUSize = 492;
+                if !oldlenp.is_null() {
+                    if oldp.is_null() {
+                        env.mem.write(oldlenp, KINFO_PROC_SIZE_32);
+                    } else {
+                        let len = env.mem.read(oldlenp).min(KINFO_PROC_SIZE_32);
+                        env.mem.bytes_at_mut(oldp.cast(), len).fill(0);
+                        env.mem.write(oldlenp, len);
+                    }
+                }
+                log_dbg!(
+                    "TODO: sysctl() for 'kern.proc.pid' (pid={name3}), returning zeroed kinfo_proc"
+                );
+                return 0;
+            }
             if SysCtlNamePath::Length4(name0, name1, name2, name3)
                 == SysCtlNamePath::Length4(CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0)
             {

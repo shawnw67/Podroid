@@ -10,6 +10,8 @@ use crate::abi::GuestFunction;
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::string::strcmp;
 use crate::mem::ConstPtr;
+use crate::mem::ConstVoidPtr;
+use crate::mem::MutVoidPtr;
 use crate::mem::Ptr;
 use crate::mem::SafeRead;
 use crate::mem::{GuestUSize, MutPtr};
@@ -916,10 +918,136 @@ pub struct State {
 // host_info ---
 const HOST_BASIC_INFO: i32 = 1;
 
+const MH_MAGIC: u32 = 0xfeed_face;
+const LC_SEGMENT: u32 = 0x1;
+const MACH_HEADER_SIZE: u32 = 28;
+const SEGMENT_COMMAND_SIZE: u32 = 56;
+const SECTION_SIZE: u32 = 68;
+
+fn fixed_name_matches(env: &Environment, ptr: ConstPtr<u8>, wanted: &[u8]) -> bool {
+    if wanted.len() > 16 {
+        return false;
+    }
+    let bytes = env.mem.bytes_at(ptr, 16);
+    &bytes[..wanted.len()] == wanted && bytes[wanted.len()..].iter().all(|&b| b == 0)
+}
+
+fn read_u32(env: &Environment, addr: u32) -> u32 {
+    env.mem.read(ConstPtr::<u32>::from_bits(addr))
+}
+
+fn find_section(
+    env: &Environment,
+    header: ConstVoidPtr,
+    segname: &[u8],
+    sectname: &[u8],
+) -> Option<(MutPtr<u8>, u32, u32, u32)> {
+    let header_bits = header.to_bits();
+    let magic = read_u32(env, header_bits);
+    if magic != MH_MAGIC {
+        return None;
+    }
+    let ncmds = read_u32(env, header_bits + 16);
+    let mut text_vmaddr = 0x4000u32;
+    let mut cmd_ptr = header_bits + MACH_HEADER_SIZE;
+    for _ in 0..ncmds {
+        let cmd = read_u32(env, cmd_ptr);
+        let cmdsize = read_u32(env, cmd_ptr + 4);
+        if cmdsize < 8 {
+            return None;
+        }
+        if cmd == LC_SEGMENT {
+            let segname_ptr: ConstPtr<u8> = Ptr::from_bits(cmd_ptr + 8);
+            let vmaddr = read_u32(env, cmd_ptr + 24);
+            if fixed_name_matches(env, segname_ptr, b"__TEXT") {
+                text_vmaddr = vmaddr;
+            }
+            let nsects = read_u32(env, cmd_ptr + 48);
+            let mut sect_ptr = cmd_ptr + SEGMENT_COMMAND_SIZE;
+            for _ in 0..nsects {
+                let name_ptr: ConstPtr<u8> = Ptr::from_bits(sect_ptr);
+                let seg_ptr: ConstPtr<u8> = Ptr::from_bits(sect_ptr + 16);
+                if fixed_name_matches(env, name_ptr, sectname)
+                    && fixed_name_matches(env, seg_ptr, segname)
+                {
+                    let addr = read_u32(env, sect_ptr + 32);
+                    let size = read_u32(env, sect_ptr + 36);
+                    return Some((Ptr::from_bits(sect_ptr), addr, size, text_vmaddr));
+                }
+                sect_ptr += SECTION_SIZE;
+            }
+        }
+        cmd_ptr += cmdsize;
+    }
+    None
+}
+
+fn getsectbynamefromheader(
+    env: &mut Environment,
+    header: ConstVoidPtr,
+    segname: ConstPtr<u8>,
+    sectname: ConstPtr<u8>,
+) -> MutVoidPtr {
+    if header.is_null() || segname.is_null() || sectname.is_null() {
+        return Ptr::null();
+    }
+    let seg = env.mem.cstr_at(segname).to_vec();
+    let sect = env.mem.cstr_at(sectname).to_vec();
+    match find_section(env, header, &seg, &sect) {
+        Some((ptr, _, _, _)) => ptr.cast(),
+        None => Ptr::null(),
+    }
+}
+
+fn getsectdatafromheader(
+    env: &mut Environment,
+    header: ConstVoidPtr,
+    segname: ConstPtr<u8>,
+    sectname: ConstPtr<u8>,
+    size_out: MutPtr<u32>,
+) -> MutVoidPtr {
+    if header.is_null() || segname.is_null() || sectname.is_null() {
+        return Ptr::null();
+    }
+    let seg = env.mem.cstr_at(segname).to_vec();
+    let sect = env.mem.cstr_at(sectname).to_vec();
+    let Some((_, addr, size, text_vmaddr)) = find_section(env, header, &seg, &sect) else {
+        return Ptr::null();
+    };
+    if !size_out.is_null() {
+        env.mem.write(size_out, size);
+    }
+    let header_bits = header.to_bits();
+    Ptr::from_bits(header_bits.wrapping_sub(text_vmaddr).wrapping_add(addr))
+}
+
+fn getsectiondata(
+    env: &mut Environment,
+    header: ConstVoidPtr,
+    segname: ConstPtr<u8>,
+    sectname: ConstPtr<u8>,
+    size_out: MutPtr<u32>,
+) -> MutVoidPtr {
+    getsectdatafromheader(env, header, segname, sectname, size_out)
+}
+
+fn _NSGetMachExecuteHeader(env: &mut Environment) -> u32 {
+    _dyld_get_image_header(env, 0)
+}
+
+fn NSVersionOfLinkTimeLibrary(_env: &mut Environment, _library_name: ConstPtr<u8>) -> i32 {
+    0
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(_NSGetExecutablePath(_, _)),
+    export_c_func!(_NSGetMachExecuteHeader()),
+    export_c_func!(NSVersionOfLinkTimeLibrary(_)),
     export_c_func!(get_end()),
     export_c_func!(get_etext()),
+    export_c_func!(getsectbynamefromheader(_, _, _)),
+    export_c_func!(getsectdatafromheader(_, _, _, _)),
+    export_c_func!(getsectiondata(_, _, _, _)),
     export_c_func!(NXGetAllArchInfos()),
     export_c_func!(NXGetArchInfoFromCpuType(_, _)),
     export_c_func!(NXGetArchInfoFromName(_)),

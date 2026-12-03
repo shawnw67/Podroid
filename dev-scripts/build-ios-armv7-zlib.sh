@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 tar -xzf "$archive" -C "$work"
 source_dir="$work/zlib-1.4"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
-target=(-target armv7-apple-ios6.0 -isysroot "$sdk")
+target=(-target armv7-apple-ios6.0 -marm -isysroot "$sdk")
 
 objects=()
 for name in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil; do

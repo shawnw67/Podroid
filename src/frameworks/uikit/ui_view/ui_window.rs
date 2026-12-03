@@ -287,7 +287,23 @@ pub const CLASSES: ClassExports = objc_classes! {
                 }
             }
         }
-        if should {
+        let view_layer: id = msg![env; view layer];
+        let has_preallocated_portrait_eagl = matches!(
+            orientation,
+            UIInterfaceOrientationLandscapeLeft | UIInterfaceOrientationLandscapeRight
+        ) && env
+            .framework_state
+            .opengles
+            .drawable_renderbuffer_sizes
+            .get(&view_layer)
+            .is_some_and(|&(w, h)| w > 0 && w < h);
+        if should && has_preallocated_portrait_eagl {
+            log!(
+                "Skipping landscape autorotation for view {:?} (layer {:?} already allocated a portrait EAGL renderbuffer).",
+                view,
+                view_layer,
+            );
+        } else if should {
             log_dbg!("App requested autorotation; applying orientation transform to view {:?}.", view);
             let transform = match orientation {
                 UIInterfaceOrientationPortraitUpsideDown => CGAffineTransform::make_rotation(-std::f32::consts::PI),

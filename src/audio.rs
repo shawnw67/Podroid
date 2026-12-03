@@ -18,6 +18,7 @@ pub mod openal;
 mod symphonia_formats;
 
 pub use ima4::decode_ima4;
+pub use symphonia_formats::FrameDecoder;
 
 /// Decode the audio track of a file (e.g. the AAC track of an MPEG-4 movie)
 /// to 16-bit little-endian interleaved PCM. Returns the samples, the sample
@@ -42,6 +43,7 @@ pub enum AudioFormat {
         is_float: bool,
         is_little_endian: bool,
     },
+    MpegLayer3,
 }
 /// Fields have the same meanings as in the Core Audio Format's
 /// Audio Description chunk, which is in turn similar to Core Audio Types'
@@ -91,6 +93,7 @@ fn caf_user_data(bytes: &[u8]) -> Vec<(u32, Vec<u8>)> {
 enum AudioFileInner {
     Wave(hound::WavReader<Cursor<Vec<u8>>>),
     Symphonia(symphonia_formats::SymphoniaDecodedToPcm),
+    CompressedMp3(CompressedPackets),
 }
 
 impl AudioFile {
@@ -179,6 +182,14 @@ impl AudioFile {
                 channels_per_frame: channels,
                 bits_per_channel: 16,
             },
+            AudioFileInner::CompressedMp3(ref packets) => AudioDescription {
+                sample_rate: packets.sample_rate,
+                format: AudioFormat::MpegLayer3,
+                bytes_per_packet: 0,
+                frames_per_packet: packets.frames_per_packet,
+                channels_per_frame: packets.channels_per_frame,
+                bits_per_channel: 0,
+            },
         }
     }
 
@@ -214,6 +225,7 @@ impl AudioFile {
                 ref bytes,
                 ..
             }) => bytes.len() as u64,
+            AudioFileInner::CompressedMp3(ref packets) => packets.byte_count(),
         }
     }
 
@@ -224,21 +236,21 @@ impl AudioFile {
                 // never variable-size
                 self.byte_count() / u64::from(self.packet_size_fixed())
             }
+            AudioFileInner::CompressedMp3(ref packets) => packets.packet_count(),
         }
     }
 
     /// Returns the packet size if this audio format has a constant packet size,
-    /// panics if not.
+    /// or 0 for variable-size compressed packets.
     pub fn packet_size_fixed(&self) -> u32 {
-        let AudioDescription {
-            bytes_per_packet, ..
-        } = self.audio_description();
-        assert!(bytes_per_packet != 0);
-        bytes_per_packet
+        self.audio_description().bytes_per_packet
     }
 
     pub fn packet_size_upper_bound(&self) -> u32 {
-        self.packet_size_fixed() // variable size not implemented
+        match self.0 {
+            AudioFileInner::CompressedMp3(ref packets) => packets.packet_size_upper_bound(),
+            _ => self.packet_size_fixed(),
+        }
     }
 
     /// Read `buffer.len()` bytes of audio data from byte offset `offset`.
@@ -293,28 +305,160 @@ impl AudioFile {
                 buffer[..bytes_to_read].copy_from_slice(bytes);
                 Ok(bytes_to_read)
             }
+            AudioFileInner::CompressedMp3(ref packets) => packets.read_bytes(offset, buffer),
         }
     }
 
-    /// Compressed packets aren't exposed yet: every file is decoded to PCM.
-    pub fn read_mp3_packets_from_vec(_bytes: Vec<u8>) -> Option<Self> {
-        None
+    /// Parses an MP3 byte buffer into its compressed MPEG Layer III frame
+    /// packets without eagerly decoding the audio to PCM. Returns `Err(bytes)`
+    /// if the input does not appear to be an MP3 stream so callers can fall
+    /// back without cloning the buffer.
+    pub fn read_mp3_packets_from_vec(bytes: Vec<u8>) -> Result<Self, Vec<u8>> {
+        let mut pos = 0usize;
+        // Skip any leading ID3v2 tags.
+        while bytes.get(pos..pos + 3) == Some(b"ID3") && pos + 10 <= bytes.len() {
+            let ver_major = bytes[pos + 3];
+            let ver_minor = bytes[pos + 4];
+            let flags = bytes[pos + 5];
+            let s = &bytes[pos + 6..pos + 10];
+            if ver_major == 0xff || ver_minor == 0xff || s.iter().any(|&b| (b & 0x80) != 0) {
+                break;
+            }
+            let tag_size = ((s[0] as usize) << 21)
+                | ((s[1] as usize) << 14)
+                | ((s[2] as usize) << 7)
+                | (s[3] as usize);
+            let footer = if (flags & 0x10) != 0 { 10 } else { 0 };
+            let next = pos
+                .saturating_add(10)
+                .saturating_add(tag_size)
+                .saturating_add(footer);
+            if next > bytes.len() {
+                return Err(bytes);
+            }
+            pos = next;
+        }
+
+        // Scan forward a bounded distance for the first valid MPEG Layer III
+        // frame,
+        // requiring a second consecutive frame with the same sample rate when
+        // data
+        // follows, so random binary files (WAV/CAF/M4A/etc.) are never mistaken
+        // for MP3.
+        let search_limit = pos.saturating_add(4096).min(bytes.len());
+        let mut first_match: Option<(usize, Mp3FrameHeader)> = None;
+        let mut i = pos;
+        while i + 4 <= search_limit {
+            if bytes[i] == 0xff && (bytes[i + 1] & 0xe0) == 0xe0 {
+                if let Some(h1) = parse_mp3_frame_header(&bytes[i..]) {
+                    if h1.frame_len >= 4 && i + h1.frame_len <= bytes.len() {
+                        let next = i + h1.frame_len;
+                        let at_end = next == bytes.len()
+                            || bytes.get(next..next + 3) == Some(b"TAG")
+                            || bytes.get(next..next + 8) == Some(b"APETAGEX");
+                        let next_matches =
+                            parse_mp3_frame_header(&bytes[next..]).is_some_and(|h2| {
+                                h2.sample_rate == h1.sample_rate
+                                    && h2.frame_len >= 4
+                                    && next + h2.frame_len <= bytes.len()
+                            });
+                        if at_end || next_matches {
+                            first_match = Some((i, h1));
+                            break;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+
+        let Some((mut cursor, first_header)) = first_match else {
+            return Err(bytes);
+        };
+
+        let mut packet_bytes = Vec::with_capacity(bytes.len().saturating_sub(cursor));
+        let mut packet_offsets = Vec::new();
+        packet_offsets.push(0);
+        let mut skipped_vbr_header = false;
+
+        while cursor + 4 <= bytes.len() {
+            let Some(h) = parse_mp3_frame_header(&bytes[cursor..]) else {
+                break;
+            };
+            if h.frame_len < 4
+                || cursor + h.frame_len > bytes.len()
+                || h.sample_rate != first_header.sample_rate
+            {
+                break;
+            }
+            let frame = &bytes[cursor..cursor + h.frame_len];
+            cursor += h.frame_len;
+
+            // Skip a leading Xing/Info/VBRI VBR metadata frame if another audio
+            // frame follows, matching Core Audio's packet table.
+            if !skipped_vbr_header && packet_offsets.len() == 1 && cursor + 4 <= bytes.len() {
+                let version = (frame[1] >> 3) & 0x3;
+                let side_info_len = match (version == 3, h.channels == 1) {
+                    (true, false) => 32,
+                    (true, true) | (false, false) => 17,
+                    (false, true) => 9,
+                };
+                let xing_off = 4 + side_info_len;
+                let is_xing = frame.get(xing_off..xing_off + 4) == Some(b"Xing")
+                    || frame.get(xing_off..xing_off + 4) == Some(b"Info")
+                    || frame.get(36..40) == Some(b"VBRI");
+                if is_xing && parse_mp3_frame_header(&bytes[cursor..]).is_some() {
+                    skipped_vbr_header = true;
+                    continue;
+                }
+            }
+
+            packet_bytes.extend_from_slice(frame);
+            packet_offsets.push(packet_bytes.len());
+        }
+
+        if packet_offsets.len() <= 1 {
+            return Err(bytes);
+        }
+
+        Ok(AudioFile(
+            AudioFileInner::CompressedMp3(CompressedPackets {
+                sample_rate: f64::from(first_header.sample_rate),
+                channels_per_frame: first_header.channels,
+                frames_per_packet: first_header.frames_per_packet,
+                packet_bytes,
+                packet_offsets,
+                magic_cookie: Vec::new(),
+            }),
+            Vec::new(),
+        ))
     }
 
     pub fn compressed_packets(&self) -> Option<&CompressedPackets> {
-        None
+        match self.0 {
+            AudioFileInner::CompressedMp3(ref packets) => Some(packets),
+            _ => None,
+        }
     }
 
     pub fn estimated_duration(&self) -> f64 {
-        let AudioDescription {
-            sample_rate,
-            bytes_per_packet,
-            frames_per_packet,
-            ..
-        } = self.audio_description();
-        assert!(bytes_per_packet != 0); // TODO
-        self.byte_count() as f64 * frames_per_packet as f64
-            / (bytes_per_packet as f64 * sample_rate)
+        match self.0 {
+            AudioFileInner::CompressedMp3(ref packets) => {
+                packets.packet_count() as f64 * f64::from(packets.frames_per_packet)
+                    / packets.sample_rate
+            }
+            _ => {
+                let AudioDescription {
+                    sample_rate,
+                    bytes_per_packet,
+                    frames_per_packet,
+                    ..
+                } = self.audio_description();
+                assert!(bytes_per_packet != 0); // TODO
+                self.byte_count() as f64 * frames_per_packet as f64
+                    / (bytes_per_packet as f64 * sample_rate)
+            }
+        }
     }
 }
 
@@ -405,6 +549,54 @@ mod metadata_tests {
         }
         assert!(caf_user_data(b"RIFF\0\0\0\0WAVE").is_empty());
         assert!(caf_user_data(b"caff\0\x01\0\0mar").is_empty());
+    }
+
+    #[test]
+    fn mp3_packets_parse_with_id3_and_decode_frame_by_frame() {
+        // 4 synthetic MPEG-1 Layer III 128 kbps 44.1 kHz stereo frames (417
+        // bytes each).
+        let mut frames = Vec::new();
+        for _ in 0..4 {
+            frames.extend_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+            frames.extend_from_slice(&[0; 413]);
+        }
+        let mut tagged = b"ID3\x03\0\0\0\0\0\x10".to_vec();
+        tagged.resize(10 + 16, 0);
+        tagged.extend_from_slice(&frames);
+        // Trailing ID3v1 tag should be ignored.
+        tagged.extend_from_slice(b"TAG");
+        tagged.resize(tagged.len() + 125, 0);
+
+        let file = AudioFile::read_mp3_packets_from_vec(tagged)
+            .ok()
+            .expect("should parse MP3 packets");
+        assert_eq!(file.packet_count(), 4);
+        assert_eq!(file.packet_size_fixed(), 0);
+        assert_eq!(file.packet_size_upper_bound(), 417);
+        assert_eq!(file.audio_description().sample_rate, 44100.0);
+        assert_eq!(file.audio_description().channels_per_frame, 2);
+        assert_eq!(file.audio_description().frames_per_packet, 1152);
+        let packets = file.compressed_packets().unwrap();
+        let mut decoder = FrameDecoder::new_mp3().unwrap();
+        for i in 0..4 {
+            let (off, len) = packets.packet_info(i).unwrap();
+            assert_eq!(len, 417);
+            let mut pkt = vec![0u8; len as usize];
+            assert_eq!(packets.read_bytes(off, &mut pkt), Ok(417));
+            let (pcm, rate, ch) = decoder.decode_frame(&pkt).unwrap();
+            assert_eq!(rate, 44100);
+            assert_eq!(ch, 2);
+            // Each frame must decode to exactly 1152 stereo s16 samples (no
+            // accumulation).
+            assert_eq!(pcm.len(), 1152 * 4);
+        }
+
+        // Non-MP3 data must return Err(original_bytes).
+        let not_mp3 = b"RIFF\x24\0\0\0WAVEfmt ".to_vec();
+        let returned = AudioFile::read_mp3_packets_from_vec(not_mp3.clone())
+            .err()
+            .expect("WAV must not parse as MP3");
+        assert_eq!(returned, not_mp3);
     }
 }
 #[derive(Clone)]

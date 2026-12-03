@@ -18,10 +18,15 @@ use crate::frameworks::core_foundation::cf_array::CFArrayRef;
 use crate::frameworks::core_foundation::cf_attributed_string::CFAttributedStringRef;
 use crate::frameworks::core_foundation::{CFIndex, CFRange, CFRelease, CFTypeRef};
 use crate::frameworks::core_graphics::cg_affine_transform::CGAffineTransform;
-use crate::frameworks::core_graphics::cg_context::{show_glyphs_with_font, CGContextRef};
+use crate::frameworks::core_graphics::cg_context::{
+    show_glyphs_with_font, CGContextGetTextMatrix, CGContextRef, CGContextRestoreGState,
+    CGContextSaveGState, CGContextSetFillColorWithColor, CGContextSetTextMatrix,
+    CGContextSetTextPosition,
+};
 use crate::frameworks::core_graphics::cg_font::{
     from_font, CGFontHostObject, CGFontRef, CGFontRetain, CGGlyph,
 };
+use crate::frameworks::core_graphics::cg_path::copy_path;
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::from_rust_string;
 use crate::frameworks::foundation::ns_string::get_static_str;
@@ -41,7 +46,37 @@ pub const DYLIB: HostDylib = HostDylib {
     path: "/System/Library/Frameworks/CoreText.framework/CoreText",
     aliases: &[],
     class_exports: &[CLASSES],
-    constant_exports: &[&[("_kCTFontAttributeName", HostConstant::NSString("NSFont"))]],
+    constant_exports: &[&[
+        ("_kCTFontAttributeName", HostConstant::NSString("NSFont")),
+        (
+            "_kCTFontFamilyNameAttribute",
+            HostConstant::NSString("NSFontFamilyAttribute"),
+        ),
+        (
+            "_kCTFontSizeAttribute",
+            HostConstant::NSString("NSFontSizeAttribute"),
+        ),
+        (
+            "_kCTFontURLAttribute",
+            HostConstant::NSString("NSCTFontFileURLAttribute"),
+        ),
+        (
+            "_kCTFontSymbolicTrait",
+            HostConstant::NSString("NSCTFontSymbolicTrait"),
+        ),
+        (
+            "_kCTFontTraitsAttribute",
+            HostConstant::NSString("NSCTFontTraitsAttribute"),
+        ),
+        (
+            "_kCTForegroundColorAttributeName",
+            HostConstant::NSString("CTForegroundColor"),
+        ),
+        (
+            "_kCTParagraphStyleAttributeName",
+            HostConstant::NSString("NSParagraphStyle"),
+        ),
+    ]],
     function_exports: &[FUNCTIONS],
 };
 
@@ -99,6 +134,8 @@ struct CTFrameHostObject {
     /// The string range covered by the frame, mirrored back from the
     /// attributed string for `CTFrameGetStringRange`/`GetVisibleStringRange`.
     range: CFRange,
+    /// Baseline origin of the line inside the frame's path bounding box.
+    origin: CGPoint,
 }
 
 impl HostObject for CTFrameHostObject {}
@@ -141,11 +178,15 @@ fn alloc_font(env: &mut Environment, font: id) -> CTFontRef {
     ct_font
 }
 
-fn alloc_frame(env: &mut Environment, line: id, range: CFRange) -> CTFrameRef {
+fn alloc_frame(env: &mut Environment, line: id, range: CFRange, origin: CGPoint) -> CTFrameRef {
     let class = env.objc.get_known_class("_Podroid_CTFrame", &mut env.mem);
     env.objc.alloc_object(
         class,
-        Box::new(CTFrameHostObject { line, range }),
+        Box::new(CTFrameHostObject {
+            line,
+            range,
+            origin,
+        }),
         &mut env.mem,
     )
 }
@@ -162,12 +203,21 @@ fn alloc_framesetter(env: &mut Environment, attr_string: id) -> CTFramesetterRef
 }
 
 fn alloc_line(env: &mut Environment, text: id, font: id, attributes: id) -> CTLineRef {
+    let ct_font = if font == nil {
+        CTFontCreateWithName(env, nil, 12.0, ConstPtr::null())
+    } else if is_uifont(env, font) {
+        let ct = alloc_font(env, font);
+        release(env, font);
+        ct
+    } else {
+        font
+    };
     let class = env.objc.get_known_class("_Podroid_CTLine", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTLineHostObject {
             text,
-            font,
+            font: ct_font,
             attributes,
             runs: nil,
         }),
@@ -243,23 +293,20 @@ fn string_and_font_from_attr_string(
 ) -> (id, id, id) {
     let (string, attrs) = attributed_string_parts(env, attr_string);
     let font = if attrs == nil {
-        msg_class![env; UIFont systemFontOfSize:12.0]
+        msg_class![env; UIFont systemFontOfSize:(12.0 as CGFloat)]
     } else {
         let key = get_static_str(env, "NSFont");
         let maybe_font = msg![env; attrs objectForKey:key];
-        let ui_font = if maybe_font == nil || is_uifont(env, maybe_font) {
-            maybe_font
-        } else {
-            env.objc
+        let is_ct_font = maybe_font != nil
+            && env
+                .objc
                 .get_host_object(maybe_font)
                 .and_then(|host| host.as_any().downcast_ref::<CTFontHostObject>())
-                .map(|host| host.font)
-                .unwrap_or(nil)
-        };
-        if ui_font == nil {
-            msg_class![env; UIFont systemFontOfSize:12.0]
+                .is_some();
+        if maybe_font != nil && (is_uifont(env, maybe_font) || is_ct_font) {
+            maybe_font
         } else {
-            ui_font
+            msg_class![env; UIFont systemFontOfSize:(12.0 as CGFloat)]
         }
     };
     (string, font, attrs)
@@ -352,6 +399,54 @@ pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
 
 @implementation _Podroid_CTFont: NSObject
+
+- (CGFloat)pointSize {
+    CTFontGetSize(env, this)
+}
+
+- (CGFloat)ascender {
+    CTFontGetAscent(env, this)
+}
+
+- (CGFloat)descender {
+    -CTFontGetDescent(env, this)
+}
+
+- (CGFloat)leading {
+    CTFontGetLeading(env, this)
+}
+
+- (CGFloat)lineHeight {
+    CTFontGetAscent(env, this) + CTFontGetDescent(env, this) + CTFontGetLeading(env, this)
+}
+
+- (CGFloat)capHeight {
+    CTFontGetAscent(env, this) * 0.7
+}
+
+- (CGFloat)xHeight {
+    CTFontGetAscent(env, this) * 0.5
+}
+
+- (id)fontName {
+    let font = env.objc.borrow::<CTFontHostObject>(this).font;
+    if font != nil {
+        msg![env; font fontName]
+    } else {
+        let s = CTFontCopyPostScriptName(env, this);
+        autorelease(env, s)
+    }
+}
+
+- (id)familyName {
+    let font = env.objc.borrow::<CTFontHostObject>(this).font;
+    if font != nil {
+        msg![env; font familyName]
+    } else {
+        let s = CTFontCopyPostScriptName(env, this);
+        autorelease(env, s)
+    }
+}
 
 - (())dealloc {
     let cg_fonts = env.objc.borrow::<CTFontHostObject>(this).cg_fonts;
@@ -571,10 +666,14 @@ fn CTLineCreateWithAttributedString(env: &mut Environment, attributed: id) -> id
         let key = ns_string::get_static_str(env, "NSFont");
         let candidate: id = msg![env; attrs objectForKey:key];
         if !candidate.is_null() {
-            let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
-            let is_ct_font: bool = msg![env; candidate isKindOfClass:class];
-            if is_ct_font {
-                font = retain(env, candidate);
+            if is_uifont(env, candidate) {
+                font = alloc_font(env, candidate);
+            } else {
+                let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+                let is_ct_font: bool = msg![env; candidate isKindOfClass:class];
+                if is_ct_font {
+                    font = retain(env, candidate);
+                }
             }
         }
     }
@@ -652,10 +751,15 @@ fn CTLineGetGlyphRuns(env: &mut Environment, line: id) -> id {
     let (text, font, attributes) = (host.text, host.font, host.attributes);
     let mut units = Vec::new();
     ns_string::for_each_code_unit(env, text, |_, unit| units.push(unit));
-    let host = env.objc.borrow::<CTFontHostObject>(font);
-    let (fonts, size, uses_fallback) = (host.cg_fonts, host.size, host.uses_fallback);
-    let mut glyphs = Vec::with_capacity(units.len());
-    let mut positions = Vec::with_capacity(units.len());
+    let (fonts, size, uses_fallback) = {
+        let host = env.objc.borrow::<CTFontHostObject>(font);
+        (host.cg_fonts, host.size, host.uses_fallback)
+    };
+
+    // Split runs by backing font (main vs fallback), matching Apple Core Text:
+    // each CTRun carries raw glyph IDs belonging to the CTFont stored under
+    // kCTFontAttributeName in that run's attributes dictionary.
+    let mut run_specs: Vec<(bool, Vec<CGGlyph>, Vec<CGPoint>)> = Vec::new();
     let mut x = 0.0;
     for unit in units {
         let mut glyph = if (0xd800..=0xdfff).contains(&unit) {
@@ -667,34 +771,72 @@ fn CTLineGetGlyphRuns(env: &mut Environment, line: id) -> id {
                 .glyph_id_for_char(unit)
                 .0
         };
+        let mut is_fallback = false;
         let mut selected = fonts[0];
         if glyph == 0 && uses_fallback && !(0xd800..=0xdfff).contains(&unit) {
             let fallback = &env.objc.borrow::<CGFontHostObject>(fonts[1]).font;
             let id = fallback.glyph_id_for_char(unit).0;
             if id != 0 {
-                glyph = id | FALLBACK_GLYPH;
+                glyph = id;
                 selected = fonts[1];
+                is_fallback = true;
             }
         }
         let face = &env.objc.borrow::<CGFontHostObject>(selected).font;
-        let actual = if selected == fonts[1] && uses_fallback {
-            glyph & !FALLBACK_GLYPH
-        } else {
-            glyph
-        };
-        positions.push(CGPoint { x, y: 0.0 });
-        glyphs.push(glyph);
-        x += face.glyph_hor_advance(actual).unwrap_or(0) as CGFloat * size
+        let advance = face.glyph_hor_advance(glyph).unwrap_or(0) as CGFloat * size
             / face.units_per_em() as CGFloat;
+        if let Some(last) = run_specs.last_mut().filter(|r| r.0 == is_fallback) {
+            last.1.push(glyph);
+            last.2.push(CGPoint { x, y: 0.0 });
+        } else {
+            run_specs.push((is_fallback, vec![glyph], vec![CGPoint { x, y: 0.0 }]));
+        }
+        x += advance;
     }
-    let mut entries = Vec::new();
-    if !glyphs.is_empty() {
-        retain(env, attributes);
-        let class = env.objc.get_known_class("_Podroid_CTRun", &mut env.mem);
+
+    let mut fallback_ct_font: CTFontRef = nil;
+    let mut entries = Vec::with_capacity(run_specs.len());
+    let run_class = env.objc.get_known_class("_Podroid_CTRun", &mut env.mem);
+    for (is_fallback, glyphs, positions) in run_specs {
+        let run_attrs = if is_fallback {
+            if fallback_ct_font == nil {
+                let fb_cg = CGFontRetain(env, fonts[1]);
+                let fb_cg2 = CGFontRetain(env, fonts[1]);
+                let ct_class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
+                fallback_ct_font = env.objc.alloc_object(
+                    ct_class,
+                    Box::new(CTFontHostObject {
+                        cg_fonts: [fb_cg, fb_cg2],
+                        size,
+                        uses_fallback: false,
+                        narrow_glyph_scale: 1.0,
+                        font: nil,
+                    }),
+                    &mut env.mem,
+                );
+            }
+            let dict: id = if attributes != nil {
+                msg![env; attributes mutableCopy]
+            } else {
+                let d: id = msg_class![env; NSMutableDictionary alloc];
+                msg![env; d init]
+            };
+            let font_key = ns_string::get_static_str(env, "NSFont");
+            () = msg![env; dict setObject:fallback_ct_font forKey:font_key];
+            dict
+        } else if attributes != nil {
+            retain(env, attributes)
+        } else {
+            let dict: id = msg_class![env; NSMutableDictionary alloc];
+            let dict: id = msg![env; dict init];
+            let font_key = ns_string::get_static_str(env, "NSFont");
+            () = msg![env; dict setObject:font forKey:font_key];
+            dict
+        };
         let run = env.objc.alloc_object(
-            class,
+            run_class,
             Box::new(CTRunHostObject {
-                attributes,
+                attributes: run_attrs,
                 glyphs,
                 positions,
                 glyphs_ptr: MutPtr::null(),
@@ -703,6 +845,9 @@ fn CTLineGetGlyphRuns(env: &mut Environment, line: id) -> id {
             &mut env.mem,
         );
         entries.push(run);
+    }
+    if fallback_ct_font != nil {
+        release(env, fallback_ct_font);
     }
     let runs = ns_array::from_vec(env, entries);
     env.objc.borrow_mut::<CTLineHostObject>(line).runs = runs;
@@ -850,9 +995,18 @@ fn CTLineDraw(env: &mut Environment, line: id, context: CGContextRef) {
         return;
     }
     let host = env.objc.borrow::<CTLineHostObject>(line);
-    let (text, font) = (host.text, host.font);
+    let (text, font, attributes) = (host.text, host.font, host.attributes);
     let font_host = env.objc.borrow::<CTFontHostObject>(font);
     let (fonts, size) = (font_host.cg_fonts, font_host.size);
+    let mut fg_color = nil;
+    if attributes != nil {
+        let key = get_static_str(env, "CTForegroundColor");
+        fg_color = msg![env; attributes objectForKey:key];
+    }
+    if fg_color != nil {
+        CGContextSaveGState(env, context);
+        CGContextSetFillColorWithColor(env, context, fg_color);
+    }
     let mut units = Vec::new();
     ns_string::for_each_code_unit(env, text, |_, unit| units.push(unit));
     let glyph_ptr: MutPtr<CGGlyph> = env.mem.alloc_and_write(0);
@@ -888,6 +1042,9 @@ fn CTLineDraw(env: &mut Environment, line: id, context: CGContextRef) {
     }
     env.mem.free(glyph_ptr.cast());
     env.mem.free(position.cast());
+    if fg_color != nil {
+        CGContextRestoreGState(env, context);
+    }
 }
 
 fn CTFontCopyGraphicsFont(
@@ -905,6 +1062,19 @@ fn CTFontCopyGraphicsFont(
     CGFontRetain(env, main)
 }
 
+fn cached_cjk_fallback_font(prefer_ja: bool) -> Font {
+    use std::sync::OnceLock;
+    if prefer_ja {
+        static JA: OnceLock<Font> = OnceLock::new();
+        JA.get_or_init(|| Font::sans_regular_ja().with_em_size())
+            .clone()
+    } else {
+        static SC: OnceLock<Font> = OnceLock::new();
+        SC.get_or_init(|| Font::sans_regular_sc().with_em_size())
+            .clone()
+    }
+}
+
 fn CTFontCreateWithGraphicsFont(
     env: &mut Environment,
     graphics_font: CGFontRef,
@@ -916,10 +1086,10 @@ fn CTFontCreateWithGraphicsFont(
         return id::null();
     }
     if !matrix.is_null() {
-        log!("TODO: CTFontCreateWithGraphicsFont() with a matrix (ignored)");
+        log_once!("TODO: CTFontCreateWithGraphicsFont() with a matrix (ignored)");
     }
     if !attributes.is_null() {
-        log!("TODO: CTFontCreateWithGraphicsFont() attributes (ignored)");
+        log_once!("TODO: CTFontCreateWithGraphicsFont() attributes (ignored)");
     }
     let size = if size <= 0.0 { 12.0 } else { size };
     // Core Text sizes refer to the em square, unlike rusttype's default.
@@ -929,15 +1099,27 @@ fn CTFontCreateWithGraphicsFont(
         .font
         .clone()
         .with_em_size();
+    // Attach a bundled CJK fallback font so Latin-only game fonts (e.g. Real
+    // Racing 3's Eurostile / HelveticaNeue) fall back cleanly for Chinese and
+    // Japanese text instead of drawing .notdef tofu boxes.
+    let prefer_ja = env.window.is_some()
+        && crate::window::get_preferred_language_codes(env)
+            .iter()
+            .find(|lang| lang.starts_with("zh") || lang.starts_with("ja"))
+            .is_some_and(|lang| lang.starts_with("ja"));
+    let fallback_face = cached_cjk_fallback_font(prefer_ja);
+    let uses_fallback = face.number_of_glyphs() < FALLBACK_GLYPH
+        && fallback_face.number_of_glyphs() < FALLBACK_GLYPH;
     let main = from_font(env, face);
-    let cg_fonts = [main, CGFontRetain(env, main)];
+    let fallback = from_font(env, fallback_face);
+    let cg_fonts = [main, fallback];
     let class = env.objc.get_known_class("_Podroid_CTFont", &mut env.mem);
     env.objc.alloc_object(
         class,
         Box::new(CTFontHostObject {
             cg_fonts,
             size,
-            uses_fallback: false,
+            uses_fallback,
             narrow_glyph_scale: 1.0,
             font: nil,
         }),
@@ -954,12 +1136,15 @@ fn CTFontGetGlyphsForCharacters(
 ) -> bool {
     let count: GuestUSize = count.try_into().unwrap();
     let mut all_found = true;
-    let cg_fonts = env.objc.borrow::<CTFontHostObject>(font).cg_fonts;
+    let (cg_fonts, uses_fallback) = {
+        let host = env.objc.borrow::<CTFontHostObject>(font);
+        (host.cg_fonts, host.uses_fallback)
+    };
     for i in 0..count {
         let c = env.mem.read(characters + i);
         let main = &env.objc.borrow::<CGFontHostObject>(cg_fonts[0]).font;
         let mut glyph = main.glyph_id_for_char(c).0;
-        if glyph == 0 {
+        if glyph == 0 && uses_fallback {
             let fallback = &env.objc.borrow::<CGFontHostObject>(cg_fonts[1]).font;
             let fallback_glyph = fallback.glyph_id_for_char(c).0;
             if fallback_glyph != 0 {
@@ -1294,17 +1479,20 @@ fn CTFrameDraw(env: &mut Environment, frame: CTFrameRef, context: id) {
     if frame.is_null() || context.is_null() {
         return;
     }
-    let line = env.objc.borrow::<CTFrameHostObject>(frame).line;
+    let host = env.objc.borrow::<CTFrameHostObject>(frame);
+    let (line, origin) = (host.line, host.origin);
     if line != nil {
+        let old_tm = CGContextGetTextMatrix(env, context);
+        CGContextSetTextPosition(env, context, origin.x, origin.y);
         CTLineDraw(env, line, context);
+        CGContextSetTextMatrix(env, context, old_tm);
     }
 }
 
 /// `void CTFrameGetLineOrigins(CTFrameRef frame, CFRange range, CGPoint
 /// origins[])`
 ///
-/// Writes the origin of each line into `origins`. Our frame is a single line
-/// whose origin sits at the top-left of the frame's coordinate space.
+/// Writes the origin of each line into `origins`.
 ///
 /// Reference: <https://developer.apple.com/documentation/coretext/1509559-ctframegetlineorigins>
 fn CTFrameGetLineOrigins(
@@ -1316,7 +1504,8 @@ fn CTFrameGetLineOrigins(
     if frame.is_null() || origins.is_null() {
         return;
     }
-    let line = env.objc.borrow::<CTFrameHostObject>(frame).line;
+    let host = env.objc.borrow::<CTFrameHostObject>(frame);
+    let (line, origin) = (host.line, host.origin);
     let line_count: i32 = if line != nil { 1 } else { 0 };
     let count = if range.length == 0 {
         line_count
@@ -1324,7 +1513,7 @@ fn CTFrameGetLineOrigins(
         range.length.min(line_count)
     };
     for i in 0..count as u32 {
-        env.mem.write(origins + i, CGPoint { x: 0.0, y: 0.0 });
+        env.mem.write(origins + i, origin);
     }
 }
 
@@ -1388,7 +1577,7 @@ fn CTFramesetterCreateFrame(
     env: &mut Environment,
     framesetter: CTFramesetterRef,
     string_range: CFRange,
-    _path: id,
+    path: id,
     _frame_attributes: id,
 ) -> CTFrameRef {
     if framesetter.is_null() {
@@ -1404,6 +1593,20 @@ fn CTFramesetterCreateFrame(
     retain(env, attributes);
     let line = alloc_line(env, text, font, attributes);
     // alloc_line took the retains above; the frame owns the line.
+    let ct_font = line_font(env, line);
+    let ascent = CTFontGetAscent(env, ct_font);
+    let origin = if !path.is_null() {
+        if let Some(bbox) = copy_path(env, path).bounds() {
+            CGPoint {
+                x: bbox.origin.x,
+                y: (bbox.origin.y + bbox.size.height - ascent).max(bbox.origin.y),
+            }
+        } else {
+            CGPoint { x: 0.0, y: 0.0 }
+        }
+    } else {
+        CGPoint { x: 0.0, y: 0.0 }
+    };
     let full_len = {
         let len: NSUInteger = msg![env; text length];
         len as i32
@@ -1416,7 +1619,7 @@ fn CTFramesetterCreateFrame(
             string_range.length
         },
     };
-    alloc_frame(env, line, range)
+    alloc_frame(env, line, range, origin)
 }
 
 /// `CTFramesetterRef
@@ -1450,6 +1653,29 @@ fn CTFramesetterCreateWithAttributedString(
 /// single-/multi-line labels the apps in the corpus lay out.
 ///
 /// Reference: <https://developer.apple.com/documentation/coretext/ctframesettersuggestframesizewithconstraints(_:_:_:_:_:)>
+fn font_obj_for_text(env: &mut Environment, font: id, text: &str) -> Font {
+    if let Some(host) = env
+        .objc
+        .get_host_object(font)
+        .and_then(|host| host.as_any().downcast_ref::<CTFontHostObject>())
+    {
+        let main = &env.objc.borrow::<CGFontHostObject>(host.cg_fonts[0]).font;
+        if host.uses_fallback
+            && text
+                .chars()
+                .any(|c| !c.is_whitespace() && !main.has_glyph(c))
+        {
+            return env
+                .objc
+                .borrow::<CGFontHostObject>(host.cg_fonts[1])
+                .font
+                .clone();
+        }
+        return main.clone();
+    }
+    font_for_text(env, font, text).unwrap_or_else(Font::sans_regular)
+}
+
 fn CTFramesetterSuggestFrameSizeWithConstraints(
     env: &mut Environment,
     framesetter: CTFramesetterRef,
@@ -1480,7 +1706,7 @@ fn CTFramesetterSuggestFrameSizeWithConstraints(
     let (text, font, _) = string_and_font_from_attr_string(env, attr_string);
     let size: CGFloat = msg![env; font pointSize];
     let text_str = to_rust_string(env, text).into_owned();
-    let font_obj = font_for_text(env, font, &text_str).unwrap_or_else(Font::sans_regular);
+    let font_obj = font_obj_for_text(env, font, &text_str);
 
     let wrap = if constraints.width.is_finite() && constraints.width > 0.0 {
         Some((constraints.width, WrapMode::Word))
@@ -1522,14 +1748,14 @@ fn CTLineGetImageBounds(env: &mut Environment, line: CTLineRef, _context: id) ->
     let text = line_text(env, line);
     let font = line_font(env, line);
     let size: CGFloat = msg![env; font pointSize];
-    let ascent_val: CGFloat = msg![env; font ascender];
+    let descent_val = CTFontGetDescent(env, font);
     let text_str = to_rust_string(env, text).into_owned();
-    let font_obj = font_for_text(env, font, &text_str).unwrap_or_else(Font::sans_regular);
+    let font_obj = font_obj_for_text(env, font, &text_str);
     let (w, h) = font_obj.calculate_text_size(size, &text_str, None);
     CGRect {
         origin: CGPoint {
             x: 0.0,
-            y: -ascent_val,
+            y: -descent_val,
         },
         size: CGSize {
             width: w,

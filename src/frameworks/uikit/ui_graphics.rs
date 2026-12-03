@@ -8,9 +8,13 @@
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_graphics::cg_bitmap_context::CGBitmapContextCreate;
 use crate::frameworks::core_graphics::cg_bitmap_context::CGBitmapContextCreateImage;
+use crate::frameworks::core_graphics::cg_color_space::{
+    CGColorSpaceCreateDeviceRGB, CGColorSpaceRelease,
+};
 use crate::frameworks::core_graphics::cg_context::{
     CGContextFillRect, CGContextRef, CGContextRelease, CGContextRetain,
 };
+use crate::frameworks::core_graphics::cg_image::kCGImageAlphaPremultipliedLast;
 use crate::frameworks::core_graphics::CGFloat;
 use crate::frameworks::core_graphics::CGRect;
 use crate::frameworks::core_graphics::CGSize;
@@ -82,19 +86,21 @@ fn UIGraphicsBeginImageContextWithOptions(
     }
 
     let bytes_per_row = width * 4;
-    let data: MutVoidPtr = env.mem.alloc(bytes_per_row * height).cast();
+    let color_space = CGColorSpaceCreateDeviceRGB(env);
 
-    // kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big = 0x00020008
+    // Let CGBitmapContextCreate allocate and own the backing buffer so it is
+    // freed when the context is released.
     let context = CGBitmapContextCreate(
         env,
-        data,
+        MutVoidPtr::null(),
         width as _,
         height as _,
         8,
         bytes_per_row as _,
-        nil, // device RGB
-        0x0002_0008,
+        color_space,
+        kCGImageAlphaPremultipliedLast,
     );
+    CGColorSpaceRelease(env, color_space);
 
     if context.is_null() {
         log!("Warning: UIGraphicsBeginImageContextWithOptions: failed to create context");

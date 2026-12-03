@@ -256,7 +256,11 @@ fn CGContextSetStrokeColor(
         .rgb_stroke_color = color;
 }
 
-fn CGContextSetFillColorWithColor(env: &mut Environment, context: CGContextRef, color: CGColorRef) {
+pub(crate) fn CGContextSetFillColorWithColor(
+    env: &mut Environment,
+    context: CGContextRef,
+    color: CGColorRef,
+) {
     let (r, g, b, a) = cg_color::to_rgba(&env.objc, color);
     CGContextSetRGBFillColor(env, context, r, g, b, a)
 }
@@ -629,7 +633,7 @@ fn CGContextShowTextAtPoint(
     show_glyphs_at_point(env, context, x, y, glyph_ids);
 }
 
-fn CGContextSetTextMatrix(
+pub(crate) fn CGContextSetTextMatrix(
     env: &mut Environment,
     context: CGContextRef,
     transform: CGAffineTransform,
@@ -640,14 +644,22 @@ fn CGContextSetTextMatrix(
         .text_transform = Some(transform);
 }
 
-fn CGContextGetTextMatrix(env: &mut Environment, context: CGContextRef) -> CGAffineTransform {
+pub(crate) fn CGContextGetTextMatrix(
+    env: &mut Environment,
+    context: CGContextRef,
+) -> CGAffineTransform {
     env.objc
         .borrow::<CGContextHostObject>(context)
         .text_transform
         .unwrap_or(CGAffineTransformIdentity)
 }
 
-fn CGContextSetTextPosition(env: &mut Environment, context: CGContextRef, x: CGFloat, y: CGFloat) {
+pub(crate) fn CGContextSetTextPosition(
+    env: &mut Environment,
+    context: CGContextRef,
+    x: CGFloat,
+    y: CGFloat,
+) {
     let host = env.objc.borrow_mut::<CGContextHostObject>(context);
     let matrix = host.text_transform.get_or_insert(CGAffineTransformIdentity);
     matrix.tx = x;

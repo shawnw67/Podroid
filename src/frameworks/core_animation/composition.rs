@@ -148,7 +148,14 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     }
 
     match find_fullscreen_eagl_layer_with_overlays(env) {
-        Some(found) if found.overlays.is_empty() => {
+        Some(found)
+            if found.overlays.is_empty()
+                && env
+                    .objc
+                    .borrow::<CALayerHostObject>(found.layer)
+                    .presented_pixels
+                    .is_none() =>
+        {
             // No composition done, EAGLContext will present directly.
             log_dbg!("Using CAEAGLLayer fast path, skipping composition");
             env.framework_state
@@ -157,13 +164,13 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
                 .last_frame_fingerprint = None;
             return None;
         }
-        Some(found) => {
+        Some(found) if !found.overlays.is_empty() => {
             if let Some(next) = recomposite_overlays(env, &found, force) {
                 return next;
             }
             // Otherwise, composite normally.
         }
-        None => (),
+        Some(_) | None => (),
     }
 
     let now = Instant::now();

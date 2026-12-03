@@ -405,9 +405,9 @@ pub fn read(
             if short_read && diagnostic.is_some() {
                 env.framework_state.performance.short_reads += 1;
             }
-            if short_read && !diagnostic.is_some_and(|mode| mode.quiet()) {
-                log!(
-                    "Warning: read({:?}, {:?}, {:#x}) read only {:#x} bytes",
+            if short_read {
+                log_dbg!(
+                    "read({:?}, {:?}, {:#x}) read only {:#x} bytes",
                     fd,
                     buffer,
                     size,

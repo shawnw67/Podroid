@@ -460,17 +460,38 @@ fn init_with_dictionary_common(env: &mut Environment, this: id, other_dict: id) 
         *env.objc.borrow_mut(this) = DictionaryHostObject::default();
         return this;
     }
-    let other_host_object: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(other_dict));
 
     let mut host_object = <DictionaryHostObject as Default>::default();
 
-    for key in other_host_object.iter_keys() {
-        let object = other_host_object.lookup(env, key);
-        host_object.insert(env, key, object, /* copy_key: */ true);
+    let is_internal = env.objc.get_host_object(other_dict).is_some_and(|obj| {
+        obj.as_any().is::<DictionaryHostObject>() || obj.as_any().is::<CFDictionaryHostObject>()
+    });
+
+    if is_internal {
+        let other_host_object: DictionaryHostObject =
+            std::mem::take(env.objc.borrow_mut(other_dict));
+        for key in other_host_object.iter_keys() {
+            let object = other_host_object.lookup(env, key);
+            host_object.insert(env, key, object, /* copy_key: */ true);
+        }
+        *env.objc.borrow_mut(other_dict) = other_host_object;
+    } else {
+        // Custom NSDictionary subclass (e.g. JSONKit's JKDictionary): iterate
+        // via Objective-C primitive methods.
+        let enumerator: id = msg![env; other_dict keyEnumerator];
+        loop {
+            let key: id = msg![env; enumerator nextObject];
+            if key == nil {
+                break;
+            }
+            let object: id = msg![env; other_dict objectForKey:key];
+            if object != nil {
+                host_object.insert(env, key, object, /* copy_key: */ true);
+            }
+        }
     }
 
     *env.objc.borrow_mut(this) = host_object;
-    *env.objc.borrow_mut(other_dict) = other_host_object;
     this
 }
 
@@ -602,7 +623,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)init {
-    todo!("TODO: Implement [dictionary init] for custom subclasses")
+    // Custom subclasses (e.g. JSONKit's JKDictionary) manage their own storage
+    // via primitive methods and call [super init].
+    this
 }
 
 // These probably comes from some category related to plists.
@@ -637,6 +660,15 @@ pub const CLASSES: ClassExports = objc_classes! {
         res
     );
     res
+}
+
+- (bool)writeToURL:(id)url // NSURL*
+        atomically:(bool)atomically {
+    if url == nil || !msg![env; url isFileURL] {
+        return false;
+    }
+    let path: id = msg![env; url path];
+    msg![env; this writeToFile:path atomically:atomically]
 }
 
 // TODO
@@ -1055,14 +1087,32 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())addEntriesFromDictionary:(id)other { // NSDictionary *
-    if other == nil  {
-        return
+    if other == nil {
+        return;
     }
-    let host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(other));
-    for (k, v) in host_obj.map.values().flatten() {
-        () = msg![env; this setObject:(*v) forKey:(*k)];
+    let is_internal = env
+        .objc
+        .get_host_object(other)
+        .is_some_and(|obj| obj.as_any().is::<DictionaryHostObject>() || obj.as_any().is::<CFDictionaryHostObject>());
+    if is_internal {
+        let host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(other));
+        for (k, v) in host_obj.map.values().flatten() {
+            () = msg![env; this setObject:(*v) forKey:(*k)];
+        }
+        *env.objc.borrow_mut(other) = host_obj;
+    } else {
+        let enumerator: id = msg![env; other keyEnumerator];
+        loop {
+            let key: id = msg![env; enumerator nextObject];
+            if key == nil {
+                break;
+            }
+            let val: id = msg![env; other objectForKey:key];
+            if val != nil {
+                () = msg![env; this setObject:val forKey:key];
+            }
+        }
     }
-    *env.objc.borrow_mut(other) = host_obj;
 }
 
 - (id)description {

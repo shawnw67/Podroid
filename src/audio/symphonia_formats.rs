@@ -182,16 +182,21 @@ impl FrameDecoder {
         })
     }
 
+    pub fn reset(&mut self) {
+        self.decoder.reset();
+        self.packet_bytes.clear();
+    }
+
     /// Decodes a single frame (an MPEG audio frame with its header, or a raw
     /// AAC access unit) to 16-bit little-endian interleaved PCM. Returns the
     /// PCM with its sample rate and channel count, or [None] if the frame
     /// couldn't be decoded, which is normal for the first frames after a
     /// discontinuity.
-    #[allow(dead_code)]
     pub fn decode_frame(&mut self, frame: &[u8]) -> Option<(&[u8], u32, u32)> {
         let packet = PacketRef::new(0, Timestamp::new(0), Duration::new(0), frame);
         let decoder = &mut self.decoder;
         let packet_bytes = &mut self.packet_bytes;
+        packet_bytes.clear();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             decoder.decode_ref(&packet).map(|decoded| {
                 let spec = decoded.spec();

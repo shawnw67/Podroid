@@ -131,6 +131,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, new)
 }
 
++ (id)dataWithContentsOfFile:(id)path
+                     options:(NSUInteger)mask
+                       error:(MutPtr<id>)error {
+    let new: id = msg![env; this alloc];
+    let new: id = msg![env; new initWithContentsOfFile:path options:mask error:error];
+    autorelease(env, new)
+}
+
 + (id)dataWithContentsOfMappedFile:(id)path {
     let new: id = msg![env; this alloc];
     let new: id = msg![env; new initWithContentsOfMappedFile:path];
@@ -140,6 +148,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 + (id)dataWithContentsOfURL:(id)url {
     let new: id = msg![env; this alloc];
     let new: id = msg![env; new initWithContentsOfURL:url];
+    autorelease(env, new)
+}
+
++ (id)dataWithContentsOfURL:(id)url
+                    options:(NSUInteger)options
+                      error:(MutPtr<id>)error {
+    let new: id = msg![env; this alloc];
+    let new: id = msg![env; new initWithContentsOfURL:url options:options error:error];
     autorelease(env, new)
 }
 
@@ -201,6 +217,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)initWithContentsOfURL:(id)url // NSURL *
+                    options:(NSUInteger)_options
+                      error:(MutPtr<id>)error { // NSError **
+    let res: id = msg![env; this initWithContentsOfURL:url];
+    if res == nil && !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    res
+}
+
 - (id)initWithContentsOfFile:(id)path {
     if path == nil {
         return nil;
@@ -222,6 +248,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+- (id)initWithContentsOfFile:(id)path
+                     options:(NSUInteger)_mask
+                       error:(MutPtr<id>)error {
+    let res: id = msg![env; this initWithContentsOfFile:path];
+    if res == nil && !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    res
+}
+
 - (id)initWithContentsOfMappedFile:(id)path {
     log_dbg!("[NSData initWithContentsOfMappedFile:] not using memory mapping");
     msg![env; this initWithContentsOfFile:path]
@@ -241,6 +277,35 @@ pub const CLASSES: ClassExports = objc_classes! {
         env.mem.bytes_at(host_object.bytes.cast(), host_object.length)
     };
     env.fs.write(GuestPath::new(&file), slice).is_ok()
+}
+
+- (bool)writeToFile:(id)path // NSString*
+            options:(NSUInteger)_options
+              error:(MutPtr<id>)error { // NSError**
+    let ok: bool = msg![env; this writeToFile:path atomically:true];
+    if !ok && !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    ok
+}
+
+- (bool)writeToURL:(id)url // NSURL*
+        atomically:(bool)use_aux_file {
+    if url == nil || !msg![env; url isFileURL] {
+        return false;
+    }
+    let path: id = msg![env; url path];
+    msg![env; this writeToFile:path atomically:use_aux_file]
+}
+
+- (bool)writeToURL:(id)url // NSURL*
+           options:(NSUInteger)_options
+             error:(MutPtr<id>)error { // NSError**
+    let ok: bool = msg![env; this writeToURL:url atomically:true];
+    if !ok && !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    ok
 }
 
 - (())dealloc {
@@ -403,8 +468,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, new)
 }
 
-- (id)initWithCapacity:(NSUInteger)_capacity {
-    msg![env; this init]
+- (id)initWithCapacity:(NSUInteger)capacity {
+    let this: id = msg![env; this init];
+    if this != nil && capacity > 0 {
+        let alloc = env.mem.calloc(capacity);
+        let host_object = env.objc.borrow_mut::<NSDataHostObject>(this);
+        host_object.bytes = alloc;
+        host_object.free_when_done = true;
+    }
+    this
 }
 
 - (id)initWithLength:(NSUInteger)length {

@@ -148,6 +148,41 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, preferredLocalizations)
 }
 
++ (id)preferredLocalizationsFromArray:(id)localizations_array
+                       forPreferences:(id)preferences_array {
+    if preferences_array == nil {
+        return msg![env; this preferredLocalizationsFromArray:localizations_array];
+    }
+    let avail_count: NSUInteger = msg![env; localizations_array count];
+    let mut avail = Vec::with_capacity(avail_count as usize);
+    for i in 0..avail_count {
+        let s: id = msg![env; localizations_array objectAtIndex:i];
+        avail.push((s, to_rust_string(env, s).to_lowercase()));
+    }
+    let pref_count: NSUInteger = msg![env; preferences_array count];
+    let mut matched = Vec::new();
+    for i in 0..pref_count {
+        let p: id = msg![env; preferences_array objectAtIndex:i];
+        let p_str = to_rust_string(env, p).to_lowercase();
+        if let Some(&(s, _)) = avail.iter().find(|(_, a)| *a == p_str) {
+            if !matched.contains(&s) {
+                matched.push(retain(env, s));
+            }
+        } else if let Some((base, _)) = p_str.split_once('-') {
+            if let Some(&(s, _)) = avail.iter().find(|(_, a)| a == base) {
+                if !matched.contains(&s) {
+                    matched.push(retain(env, s));
+                }
+            }
+        }
+    }
+    if matched.is_empty() {
+        return msg![env; this preferredLocalizationsFromArray:localizations_array];
+    }
+    let array = super::ns_array::from_vec(env, matched);
+    autorelease(env, array)
+}
+
 + (id)allBundles {
     let main: id = msg![env; this mainBundle];
     let mut bundles = vec![main];

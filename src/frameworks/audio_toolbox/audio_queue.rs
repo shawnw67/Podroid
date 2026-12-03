@@ -8,18 +8,19 @@
 //! The audio playback here is mapped onto OpenAL Soft for convenience.
 //! Apple's implementation probably uses Core Audio instead.
 
+use super::audio_converter::AudioStreamPacketDescription;
 use crate::abi::{CallFromHost, GuestFunction};
-use crate::audio::decode_ima4;
 use crate::audio::openal as al;
 use crate::audio::openal::al_types::*;
 use crate::audio::openal::{OpenAL, OpenALManager};
+use crate::audio::{decode_ima4, parse_mp3_frame_header, FrameDecoder};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::carbon_core::OSStatus;
 use crate::frameworks::core_audio_types::{
     debug_fourcc, fourcc, kAudioFormatAppleIMA4, kAudioFormatFlagIsBigEndian,
     kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked,
-    kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM, AudioStreamBasicDescription,
-    AudioTimeStamp,
+    kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM, kAudioFormatMPEG4AAC,
+    kAudioFormatMPEGLayer3, AudioStreamBasicDescription, AudioTimeStamp,
 };
 use crate::frameworks::core_foundation::cf_run_loop::{
     kCFRunLoopCommonModes, CFRunLoopGetMain, CFRunLoopMode, CFRunLoopRef,
@@ -55,6 +56,12 @@ impl State {
     }
 }
 
+struct OfflineRenderState {
+    output_format: AudioStreamBasicDescription,
+    decoder: Option<FrameDecoder>,
+    pcm_buffer: VecDeque<u8>,
+}
+
 struct AudioQueueHostObject {
     format: AudioStreamBasicDescription,
     callback_proc: AudioQueueOutputCallback,
@@ -67,12 +74,15 @@ struct AudioQueueHostObject {
     /// the nth item in this queue must also be the nth item in the OpenAL
     /// queue, though the OpenAL queue may be shorter.
     buffer_queue: VecDeque<AudioQueueBufferRef>,
+    /// Optional packet descriptions passed to `AudioQueueEnqueueBuffer`.
+    enqueued_packet_descs: HashMap<AudioQueueBufferRef, Vec<AudioStreamPacketDescription>>,
     is_running: AudioQueueIsRunning,
     al_source: Option<ALuint>,
     al_unused_buffers: Vec<ALuint>,
     aq_is_running_proc: Option<AudioQueuePropertyListenerProc>,
     aq_is_running_user_data: Option<MutVoidPtr>,
     is_running_handler: bool,
+    offline_render: Option<OfflineRenderState>,
 }
 
 /// Track whether the audio queue is meant to be running, in order to handle
@@ -101,10 +111,8 @@ pub struct AudioQueueBuffer {
     pub audio_data_byte_size: u32,
     user_data: MutVoidPtr,
     packet_description_capacity: u32,
-    /// Should be a `MutPtr<AudioStreamPacketDescription>`, but that's not
-    /// implemented yet.
-    _packet_descriptions: MutVoidPtr,
-    _packet_description_count: u32,
+    packet_descriptions: MutVoidPtr,
+    packet_description_count: u32,
 }
 unsafe impl SafeRead for AudioQueueBuffer {}
 
@@ -120,6 +128,9 @@ type AudioQueueParameterValue = f32;
 
 pub type AudioQueuePropertyID = u32;
 pub const kAudioQueueProperty_IsRunning: AudioQueuePropertyID = fourcc(b"aqrn");
+const kAudioQueueProperty_ChannelLayout: AudioQueuePropertyID = fourcc(b"aqcl");
+const kAudioQueueProperty_MagicCookie: AudioQueuePropertyID = fourcc(b"aqmc");
+const kAudioQueueProperty_HardwareCodecPolicy: AudioQueuePropertyID = fourcc(b"aqcp");
 
 /// (*void)(void *in_user_data, AudioQueueRef in_aq, AudioQueuePropertyID in_id)
 type AudioQueuePropertyListenerProc = GuestFunction;
@@ -186,12 +197,14 @@ pub fn AudioQueueNewOutput(
         volume: 1.0,
         buffers: Vec::new(),
         buffer_queue: VecDeque::new(),
+        enqueued_packet_descs: HashMap::new(),
         is_running: AudioQueueIsRunning::Stopped,
         al_source: None,
         al_unused_buffers: Vec::new(),
         aq_is_running_proc: None,
         aq_is_running_user_data: None,
         is_running_handler: false,
+        offline_render: None,
     };
 
     let aq_ref = env.mem.alloc_and_write(OpaqueAudioQueue { _filler: 0 });
@@ -282,11 +295,36 @@ fn AudioQueueAllocateBufferWithPacketDescriptions(
     env: &mut Environment,
     in_aq: AudioQueueRef,
     in_buffer_byte_size: GuestUSize,
-    _in_number_packet_desc: GuestUSize,
+    in_number_packet_desc: GuestUSize,
     out_buffer: MutPtr<AudioQueueBufferRef>,
 ) -> OSStatus {
-    // TODO: support packet descriptions
-    AudioQueueAllocateBuffer(env, in_aq, in_buffer_byte_size, out_buffer)
+    if in_number_packet_desc == 0 {
+        return AudioQueueAllocateBuffer(env, in_aq, in_buffer_byte_size, out_buffer);
+    }
+    return_if_null!(in_aq);
+
+    let host_object = State::get(&mut env.framework_state)
+        .audio_queues
+        .get_mut(&in_aq)
+        .unwrap();
+
+    let audio_data = env.mem.alloc(in_buffer_byte_size);
+    let packet_descs_size =
+        in_number_packet_desc.saturating_mul(guest_size_of::<AudioStreamPacketDescription>());
+    let packet_descriptions = env.mem.alloc(packet_descs_size);
+    let buffer_ptr = env.mem.alloc_and_write(AudioQueueBuffer {
+        audio_data_bytes_capacity: in_buffer_byte_size,
+        audio_data,
+        audio_data_byte_size: 0,
+        user_data: Ptr::null(),
+        packet_description_capacity: in_number_packet_desc,
+        packet_descriptions,
+        packet_description_count: 0,
+    });
+    host_object.buffers.push(buffer_ptr);
+    env.mem.write(out_buffer, buffer_ptr);
+
+    0 // success
 }
 
 pub fn AudioQueueAllocateBuffer(
@@ -320,8 +358,8 @@ pub fn AudioQueueAllocateBuffer(
         audio_data_byte_size: 0,
         user_data: Ptr::null(),
         packet_description_capacity,
-        _packet_descriptions: Ptr::null(),
-        _packet_description_count: 0,
+        packet_descriptions: Ptr::null(),
+        packet_description_count: 0,
     });
     host_object.buffers.push(buffer_ptr);
     env.mem.write(out_buffer, buffer_ptr);
@@ -356,14 +394,21 @@ pub fn AudioQueueEnqueueBuffer(
     env: &mut Environment,
     in_aq: AudioQueueRef,
     in_buffer: AudioQueueBufferRef,
-    _in_num_packet_descs: u32,
-    _in_packet_descs: MutVoidPtr,
+    in_num_packet_descs: u32,
+    in_packet_descs: MutVoidPtr,
 ) -> OSStatus {
     return_if_null!(in_aq);
 
-    // Variable packet size unimplemented (no formats supported that need it).
-    // We don't assert the count is 0 because we might get a useless one even
-    // for formats that don't need it.
+    let packet_descs = if in_num_packet_descs > 0 && !in_packet_descs.is_null() {
+        let ptr: ConstPtr<AudioStreamPacketDescription> = in_packet_descs.cast().cast_const();
+        Some(
+            (0..in_num_packet_descs)
+                .map(|i| env.mem.read(ptr + i))
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
 
     let host_object = State::get(&mut env.framework_state)
         .audio_queues
@@ -374,6 +419,11 @@ pub fn AudioQueueEnqueueBuffer(
         return kAudioQueueErr_InvalidBuffer;
     }
 
+    if let Some(descs) = packet_descs {
+        host_object.enqueued_packet_descs.insert(in_buffer, descs);
+    } else {
+        host_object.enqueued_packet_descs.remove(&in_buffer);
+    }
     host_object.buffer_queue.push_back(in_buffer);
     log_dbg!("New buffer enqueued: {:?}", in_buffer);
 
@@ -498,6 +548,22 @@ fn AudioQueueSetProperty(
     in_property_data: ConstVoidPtr,
     io_data_size: MutPtr<u32>,
 ) -> OSStatus {
+    if matches!(
+        in_property_id,
+        kAudioQueueProperty_ChannelLayout
+            | kAudioQueueProperty_MagicCookie
+            | kAudioQueueProperty_HardwareCodecPolicy
+    ) {
+        log_dbg!(
+            "AudioQueueSetProperty({:?}, {}, {:?}, {:?}) -> 0",
+            in_aq,
+            debug_fourcc(in_property_id),
+            in_property_data,
+            io_data_size
+        );
+        return 0;
+    }
+
     log!(
         "TODO: AudioQueueSetProperty({:?}, {}, {:?}, {:?}) -> kAudioQueueErr_InvalidDevice",
         in_aq,
@@ -979,9 +1045,26 @@ fn unqueue_buffers<F: FnMut(ALuint)>(al_source: ALuint, context: &OpenAL<'_>, mu
 /// For use by `NSRunLoop`: check the status of an audio queue, recycle buffers,
 /// call callbacks, push new buffers etc.
 pub fn handle_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) {
+    // Offline-render and unstarted queues don't use OpenAL; bail out before
+    // acquiring the OpenAL context.
+    {
+        let Some(host_object) = State::get(&mut env.framework_state)
+            .audio_queues
+            .get(&in_aq)
+        else {
+            return;
+        };
+        if host_object.offline_render.is_some()
+            || host_object.al_source.is_none()
+            || !is_supported_audio_format(&host_object.format)
+            || host_object.is_running_handler
+        {
+            return;
+        }
+    }
+
     // Collect used buffers and call the user callback so the app can provide
     // new buffers.
-
     let (state, context) =
         State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
 
@@ -1124,6 +1207,18 @@ pub fn AudioQueueStart(
 
     assert!(in_device_start_time.is_null()); // TODO
 
+    {
+        let host_object = State::get(&mut env.framework_state)
+            .audio_queues
+            .get_mut(&in_aq)
+            .unwrap();
+        if host_object.offline_render.is_some() {
+            host_object.is_running = AudioQueueIsRunning::Running;
+            notify_aq_is_running(env, in_aq);
+            return 0;
+        }
+    }
+
     _ = prime_audio_queue(env, in_aq);
 
     let (state, context) =
@@ -1152,6 +1247,17 @@ pub fn AudioQueueStart(
 
 pub fn AudioQueuePause(env: &mut Environment, in_aq: AudioQueueRef) -> OSStatus {
     return_if_null!(in_aq);
+
+    {
+        let host_object = State::get(&mut env.framework_state)
+            .audio_queues
+            .get_mut(&in_aq)
+            .unwrap();
+        if host_object.offline_render.is_some() {
+            host_object.is_running = AudioQueueIsRunning::Stopped;
+            return 0;
+        }
+    }
 
     let (state, context) =
         State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
@@ -1186,14 +1292,20 @@ pub fn AudioQueueStop(env: &mut Environment, in_aq: AudioQueueRef, in_immediate:
     if in_immediate {
         log_dbg!("Performing immediate AudioQueueStop for {:?}.", in_aq);
 
-        let (state, context) =
-            State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
+        let has_al_source = State::get(&mut env.framework_state)
+            .audio_queues
+            .get(&in_aq)
+            .is_some_and(|h| h.al_source.is_some());
+        if has_al_source {
+            let (state, context) =
+                State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
 
-        let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
-        if let Some(al_source) = host_object.al_source {
-            unsafe { context.SourceStop(al_source) };
-            assert!(unsafe { context.GetError() } == 0);
-        };
+            let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
+            if let Some(al_source) = host_object.al_source {
+                unsafe { context.SourceStop(al_source) };
+                assert!(unsafe { context.GetError() } == 0);
+            };
+        }
 
         finish_stopping_audio_queue(env, in_aq);
     } else {
@@ -1216,34 +1328,50 @@ pub fn AudioQueueStop(env: &mut Environment, in_aq: AudioQueueRef, in_immediate:
 fn AudioQueueReset(env: &mut Environment, in_aq: AudioQueueRef) -> OSStatus {
     return_if_null!(in_aq);
 
-    let (state, context) =
-        State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
-
     log_dbg!("Resetting queue {:?}.", in_aq);
 
-    let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
-
-    if let Some(al_source) = host_object.al_source {
-        unsafe {
-            let mut al_source_state = 0;
-            context.GetSourcei(al_source, al::AL_SOURCE_STATE, &mut al_source_state);
-            assert!(context.GetError() == 0);
-            if al_source_state != al::AL_STOPPED {
-                // If the source is not already stopped, it must be stopped in
-                // order to be able to clear its buffer queue. Note that the
-                // audio queue may still be considered "running".
-                context.SourceStop(al_source);
+    let has_al_source = State::get(&mut env.framework_state)
+        .audio_queues
+        .get(&in_aq)
+        .is_some_and(|h| h.al_source.is_some());
+    if has_al_source {
+        let (state, context) =
+            State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
+        let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
+        if let Some(al_source) = host_object.al_source {
+            unsafe {
+                let mut al_source_state = 0;
+                context.GetSourcei(al_source, al::AL_SOURCE_STATE, &mut al_source_state);
                 assert!(context.GetError() == 0);
+                if al_source_state != al::AL_STOPPED {
+                    // If the source is not already stopped, it must be stopped
+                    // in
+                    // order to be able to clear its buffer queue. Note that the
+                    // audio queue may still be considered "running".
+                    context.SourceStop(al_source);
+                    assert!(context.GetError() == 0);
+                }
             }
-        }
 
-        unqueue_buffers(al_source, &context, |al_buffer| {
-            host_object.al_unused_buffers.push(al_buffer);
-            host_object.buffer_queue.pop_front().unwrap();
-        });
+            unqueue_buffers(al_source, &context, |al_buffer| {
+                host_object.al_unused_buffers.push(al_buffer);
+                host_object.buffer_queue.pop_front().unwrap();
+            });
+        }
     }
 
+    let host_object = State::get(&mut env.framework_state)
+        .audio_queues
+        .get_mut(&in_aq)
+        .unwrap();
     host_object.buffer_queue.clear();
+    host_object.enqueued_packet_descs.clear();
+    if let Some(ref mut offline) = host_object.offline_render {
+        offline.pcm_buffer.clear();
+        if let Some(ref mut decoder) = offline.decoder {
+            decoder.reset();
+        }
+    }
 
     0 // success
 }
@@ -1277,6 +1405,9 @@ fn AudioQueueFreeBuffer(
 
         let buffer = env.mem.read(in_buffer);
         env.mem.free(buffer.audio_data);
+        if !buffer.packet_descriptions.is_null() {
+            env.mem.free(buffer.packet_descriptions);
+        }
         env.mem.free(in_buffer.cast());
 
         0 // success
@@ -1294,10 +1425,10 @@ pub fn AudioQueueDispose(
 
     assert!(in_immediate); // TODO
 
-    let (state, context) =
-        State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
-
-    let mut host_object = state.audio_queues.remove(&in_aq).unwrap();
+    let mut host_object = State::get(&mut env.framework_state)
+        .audio_queues
+        .remove(&in_aq)
+        .unwrap();
     log_dbg!("Disposing of audio queue {:?}", in_aq);
 
     env.mem.free(in_aq.cast());
@@ -1305,10 +1436,18 @@ pub fn AudioQueueDispose(
     for buffer_ptr in host_object.buffers {
         let buffer = env.mem.read(buffer_ptr);
         env.mem.free(buffer.audio_data);
+        if !buffer.packet_descriptions.is_null() {
+            env.mem.free(buffer.packet_descriptions);
+        }
         env.mem.free(buffer_ptr.cast());
     }
 
     if let Some(al_source) = host_object.al_source {
+        let context = env
+            .framework_state
+            .audio_toolbox
+            .al_context
+            .make_al_context_current(&mut env.openal_manager);
         unsafe {
             context.SourceStop(al_source);
             assert!(context.GetError() == 0);
@@ -1336,27 +1475,368 @@ pub fn AudioQueueDispose(
     0 // success
 }
 
-/// Offline rendering isn't implemented: the decoded audio goes straight to
-/// OpenAL.
+fn append_s16_pcm_to_offline(
+    out: &mut VecDeque<u8>,
+    pcm_s16_le: &[u8],
+    src_channels: u32,
+    out_format: &AudioStreamBasicDescription,
+) {
+    let dst_channels = out_format.channels_per_frame;
+    let dst_is_float = (out_format.format_flags & kAudioFormatFlagIsFloat) != 0
+        && out_format.bits_per_channel == 32;
+    let dst_is_s16 = !dst_is_float && out_format.bits_per_channel == 16;
+
+    if dst_is_s16 && src_channels == dst_channels {
+        out.extend(pcm_s16_le.iter().copied());
+        return;
+    }
+
+    let sample_step = (src_channels.max(1) as usize) * 2;
+    for frame in pcm_s16_le.chunks_exact(sample_step) {
+        let s0 = i16::from_le_bytes([frame[0], frame[1]]);
+        let s1 = if src_channels >= 2 {
+            i16::from_le_bytes([frame[2], frame[3]])
+        } else {
+            s0
+        };
+        let (l, r) = match (src_channels, dst_channels) {
+            (2, 1) => {
+                let mono = ((i32::from(s0) + i32::from(s1)) / 2) as i16;
+                (mono, mono)
+            }
+            _ => (s0, s1),
+        };
+        if dst_is_float {
+            let lf = f32::from(l) / 32768.0;
+            out.extend(lf.to_le_bytes());
+            if dst_channels >= 2 {
+                let rf = f32::from(r) / 32768.0;
+                out.extend(rf.to_le_bytes());
+            }
+        } else {
+            out.extend(l.to_le_bytes());
+            if dst_channels >= 2 {
+                out.extend(r.to_le_bytes());
+            }
+        }
+    }
+}
+
 fn AudioQueueSetOfflineRenderFormat(
-    _env: &mut Environment,
+    env: &mut Environment,
     in_aq: AudioQueueRef,
-    _in_format: ConstVoidPtr,
+    in_format: ConstVoidPtr,
     _in_layout: ConstVoidPtr,
 ) -> OSStatus {
-    log!("TODO: AudioQueueSetOfflineRenderFormat({:?})", in_aq);
-    kAudioQueueErr_InvalidOfflineMode
+    return_if_null!(in_aq);
+
+    let Some(host_object) = State::get(&mut env.framework_state)
+        .audio_queues
+        .get_mut(&in_aq)
+    else {
+        return kAudioQueueErr_InvalidBuffer;
+    };
+
+    if in_format.is_null() {
+        host_object.offline_render = None;
+        return 0;
+    }
+
+    let out_format: AudioStreamBasicDescription = env.mem.read(in_format.cast());
+    let out_is_float = (out_format.format_flags & kAudioFormatFlagIsFloat) != 0;
+    let out_supported = out_format.format_id == kAudioFormatLinearPCM
+        && (out_format.format_flags & kAudioFormatFlagIsBigEndian) == 0
+        && (out_format.format_flags & kAudioFormatFlagIsNonInterleaved) == 0
+        && matches!(out_format.channels_per_frame, 1 | 2)
+        && ((out_is_float && out_format.bits_per_channel == 32)
+            || (!out_is_float && out_format.bits_per_channel == 16));
+    if !out_supported {
+        log!(
+            "AudioQueueSetOfflineRenderFormat({:?}): unsupported output format {:?}",
+            in_aq,
+            out_format
+        );
+        return kAudioQueueErr_InvalidOfflineMode;
+    }
+
+    let decoder = match host_object.format.format_id {
+        kAudioFormatMPEGLayer3 => match FrameDecoder::new_mp3() {
+            Some(dec) => Some(dec),
+            None => return kAudioQueueErr_InvalidOfflineMode,
+        },
+        kAudioFormatMPEG4AAC => match FrameDecoder::new_aac(
+            host_object.format.sample_rate as u32,
+            host_object.format.channels_per_frame,
+        ) {
+            Some(dec) => Some(dec),
+            None => return kAudioQueueErr_InvalidOfflineMode,
+        },
+        _ if is_supported_audio_format(&host_object.format) => None,
+        _ => {
+            log!(
+                "AudioQueueSetOfflineRenderFormat({:?}): unsupported source format {:?}",
+                in_aq,
+                host_object.format
+            );
+            return kAudioQueueErr_InvalidOfflineMode;
+        }
+    };
+
+    host_object.offline_render = Some(OfflineRenderState {
+        output_format: out_format,
+        decoder,
+        pcm_buffer: VecDeque::new(),
+    });
+    let out_rate = out_format.sample_rate;
+    let out_ch = out_format.channels_per_frame;
+    let out_bits = out_format.bits_per_channel;
+    log_dbg!(
+        "AudioQueueSetOfflineRenderFormat({:?}): enabled offline rendering ({} -> lpcm {} Hz {} ch {}-bit)",
+        in_aq,
+        debug_fourcc(host_object.format.format_id),
+        out_rate,
+        out_ch,
+        out_bits
+    );
+    0
 }
 
 fn AudioQueueOfflineRender(
-    _env: &mut Environment,
+    env: &mut Environment,
     in_aq: AudioQueueRef,
     _in_timestamp: ConstVoidPtr,
-    _io_buffer: AudioQueueBufferRef,
-    _in_number_frames: u32,
+    io_buffer: AudioQueueBufferRef,
+    in_number_frames: u32,
 ) -> OSStatus {
-    log!("TODO: AudioQueueOfflineRender({:?})", in_aq);
-    kAudioQueueErr_InvalidOfflineMode
+    return_if_null!(in_aq);
+    if io_buffer.is_null() {
+        return kAudioQueueErr_InvalidBuffer;
+    }
+
+    let out_format = {
+        let Some(host_object) = State::get(&mut env.framework_state)
+            .audio_queues
+            .get(&in_aq)
+        else {
+            return kAudioQueueErr_InvalidBuffer;
+        };
+        let Some(ref offline) = host_object.offline_render else {
+            return kAudioQueueErr_InvalidOfflineMode;
+        };
+        offline.output_format
+    };
+
+    let mut out_buf = env.mem.read(io_buffer);
+    if in_number_frames == 0 {
+        out_buf.audio_data_byte_size = 0;
+        env.mem.write(io_buffer, out_buf);
+        return 0;
+    }
+
+    let bytes_per_frame = if out_format.bytes_per_frame != 0 {
+        out_format.bytes_per_frame as usize
+    } else {
+        (out_format.channels_per_frame * (out_format.bits_per_channel / 8)) as usize
+    };
+    let needed_bytes = (in_number_frames as usize)
+        .saturating_mul(bytes_per_frame)
+        .min(out_buf.audio_data_bytes_capacity as usize);
+
+    let mut empty_iters = 0u32;
+    loop {
+        let (in_buf_ref, enqueued_descs, src_format, callback_proc, callback_user_data) = {
+            let Some(host_object) = State::get(&mut env.framework_state)
+                .audio_queues
+                .get_mut(&in_aq)
+            else {
+                return kAudioQueueErr_InvalidOfflineMode;
+            };
+            let Some(ref offline) = host_object.offline_render else {
+                return kAudioQueueErr_InvalidOfflineMode;
+            };
+            if offline.pcm_buffer.len() >= needed_bytes {
+                break;
+            }
+            let Some(buf_ref) = host_object.buffer_queue.pop_front() else {
+                break;
+            };
+            let descs = host_object.enqueued_packet_descs.remove(&buf_ref);
+            (
+                buf_ref,
+                descs,
+                host_object.format,
+                host_object.callback_proc,
+                host_object.callback_user_data,
+            )
+        };
+
+        let in_buf = env.mem.read(in_buf_ref);
+        let raw_data = if in_buf.audio_data_byte_size > 0 && !in_buf.audio_data.is_null() {
+            env.mem
+                .bytes_at(in_buf.audio_data.cast(), in_buf.audio_data_byte_size)
+                .to_vec()
+        } else {
+            Vec::new()
+        };
+
+        let packet_descs: Vec<AudioStreamPacketDescription> = if let Some(descs) = enqueued_descs {
+            descs
+        } else if in_buf.packet_description_count > 0 && !in_buf.packet_descriptions.is_null() {
+            let ptr: ConstPtr<AudioStreamPacketDescription> =
+                in_buf.packet_descriptions.cast().cast_const();
+            (0..in_buf.packet_description_count)
+                .map(|i| env.mem.read(ptr + i))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        let prev_len = {
+            let Some(host_object) = State::get(&mut env.framework_state)
+                .audio_queues
+                .get_mut(&in_aq)
+            else {
+                return kAudioQueueErr_InvalidOfflineMode;
+            };
+            let Some(ref mut offline) = host_object.offline_render else {
+                return kAudioQueueErr_InvalidOfflineMode;
+            };
+            let before = offline.pcm_buffer.len();
+            if let Some(ref mut decoder) = offline.decoder {
+                if !packet_descs.is_empty() {
+                    for desc in &packet_descs {
+                        let start = desc.mStartOffset.max(0) as usize;
+                        let len = desc.mDataByteSize as usize;
+                        if let Some(pkt) = raw_data.get(start..start.saturating_add(len)) {
+                            if let Some((pcm, _rate, ch)) = decoder.decode_frame(pkt) {
+                                append_s16_pcm_to_offline(
+                                    &mut offline.pcm_buffer,
+                                    pcm,
+                                    ch,
+                                    &offline.output_format,
+                                );
+                            }
+                        }
+                    }
+                } else if src_format.format_id == kAudioFormatMPEGLayer3 {
+                    let mut pos = 0usize;
+                    let mut decoded_any = false;
+                    while pos + 4 <= raw_data.len() {
+                        if let Some(h) = parse_mp3_frame_header(&raw_data[pos..]) {
+                            if h.frame_len >= 4 && pos + h.frame_len <= raw_data.len() {
+                                if let Some((pcm, _rate, ch)) =
+                                    decoder.decode_frame(&raw_data[pos..pos + h.frame_len])
+                                {
+                                    append_s16_pcm_to_offline(
+                                        &mut offline.pcm_buffer,
+                                        pcm,
+                                        ch,
+                                        &offline.output_format,
+                                    );
+                                    decoded_any = true;
+                                }
+                                pos += h.frame_len;
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+                    if !decoded_any && !raw_data.is_empty() {
+                        if let Some((pcm, _rate, ch)) = decoder.decode_frame(&raw_data) {
+                            append_s16_pcm_to_offline(
+                                &mut offline.pcm_buffer,
+                                pcm,
+                                ch,
+                                &offline.output_format,
+                            );
+                        }
+                    }
+                } else if !raw_data.is_empty() {
+                    if let Some((pcm, _rate, ch)) = decoder.decode_frame(&raw_data) {
+                        append_s16_pcm_to_offline(
+                            &mut offline.pcm_buffer,
+                            pcm,
+                            ch,
+                            &offline.output_format,
+                        );
+                    }
+                }
+            } else if !raw_data.is_empty() && is_supported_audio_format(&src_format) {
+                let (al_fmt, _freq, pcm) = decode_buffer(
+                    &env.mem,
+                    &src_format,
+                    in_buf.audio_data.cast(),
+                    in_buf.audio_data_byte_size,
+                );
+                let (src_ch, is_u8) = match al_fmt {
+                    al::AL_FORMAT_MONO8 => (1, true),
+                    al::AL_FORMAT_STEREO8 => (2, true),
+                    al::AL_FORMAT_MONO16 => (1, false),
+                    _ => (2, false),
+                };
+                if is_u8 {
+                    let mut s16 = Vec::with_capacity(pcm.len() * 2);
+                    for &b in &pcm {
+                        let sample = ((i16::from(b)) - 128) << 8;
+                        s16.extend_from_slice(&sample.to_le_bytes());
+                    }
+                    append_s16_pcm_to_offline(
+                        &mut offline.pcm_buffer,
+                        &s16,
+                        src_ch,
+                        &offline.output_format,
+                    );
+                } else {
+                    append_s16_pcm_to_offline(
+                        &mut offline.pcm_buffer,
+                        &pcm,
+                        src_ch,
+                        &offline.output_format,
+                    );
+                }
+            }
+            if offline.pcm_buffer.len() == before {
+                empty_iters += 1;
+            } else {
+                empty_iters = 0;
+            }
+            before
+        };
+        let _ = prev_len;
+
+        // Immediately recycle the consumed input buffer to the guest so it can
+        // read and enqueue the next compressed packet(s) before our next loop
+        // iteration.
+        let () = callback_proc.call_from_host(env, (callback_user_data, in_aq, in_buf_ref));
+
+        if empty_iters >= 64 {
+            break;
+        }
+    }
+
+    let to_copy = {
+        let Some(host_object) = State::get(&mut env.framework_state)
+            .audio_queues
+            .get_mut(&in_aq)
+        else {
+            return kAudioQueueErr_InvalidOfflineMode;
+        };
+        let Some(ref mut offline) = host_object.offline_render else {
+            return kAudioQueueErr_InvalidOfflineMode;
+        };
+        let n = offline.pcm_buffer.len().min(needed_bytes);
+        if n > 0 && !out_buf.audio_data.is_null() {
+            let dest = env.mem.bytes_at_mut(out_buf.audio_data.cast(), n as u32);
+            for slot in dest.iter_mut() {
+                *slot = offline.pcm_buffer.pop_front().unwrap();
+            }
+        }
+        n
+    };
+
+    out_buf.audio_data_byte_size = to_copy as u32;
+    env.mem.write(io_buffer, out_buf);
+    0
 }
 
 /// Input queues aren't implemented, so apps see no recording device.

@@ -523,17 +523,23 @@ fn select(
     }
 
     if n_fds == 0 {
-        // Apparently, this is a portable way of using select() as usleep()
-        // https://stackoverflow.com/questions/3125645/why-use-select-instead-of-sleep
-        // ¯\_(ツ)_/¯
-        assert!(read_fds.is_null());
-        assert!(write_fds.is_null());
-        assert!(error_fds.is_null());
-        let timeval = env.mem.read(timeout);
-        let duration = Duration::from_secs(timeval.tv_sec.try_into().unwrap())
-            + Duration::from_micros(timeval.tv_usec.try_into().unwrap());
-        log_dbg!("select() used as sleep for {:?}", duration);
-        env.sleep(duration);
+        // Portable way of using select() as usleep(), or polling an empty
+        // fd_set
+        // (e.g. when a networking thread has no active sockets yet).
+        if !timeout.is_null() {
+            let timeval = env.mem.read(timeout);
+            let secs = timeval.tv_sec.max(0) as u64;
+            let usecs = timeval.tv_usec.max(0) as u64;
+            let duration = Duration::from_secs(secs) + Duration::from_micros(usecs);
+            log_dbg!("select() with nfds=0 sleeping for {:?}", duration);
+            if !duration.is_zero() {
+                env.sleep(duration);
+            }
+        } else {
+            // Blocking indefinitely with no fds: yield so background network
+            // threads don't busy-spin in cooperative scheduling.
+            env.sleep(Duration::from_millis(50));
+        }
         return 0;
     }
 
@@ -771,6 +777,21 @@ fn select(
         env.mem.write(error_fds, error_set);
     }
 
+    if count == 0 && should_block {
+        let sleep_dur = if !timeout.is_null() {
+            let timeval = env.mem.read(timeout);
+            let secs = timeval.tv_sec.max(0) as u64;
+            let usecs = timeval.tv_usec.max(0) as u64;
+            (Duration::from_secs(secs) + Duration::from_micros(usecs))
+                .min(Duration::from_millis(50))
+        } else {
+            Duration::from_millis(50)
+        };
+        if !sleep_dur.is_zero() {
+            env.sleep(sleep_dur);
+        }
+    }
+
     count
 }
 
@@ -998,22 +1019,27 @@ fn send(
     // TODO: handle errno properly
     set_errno(env, 0);
 
-    let type_ = State::get(env).sockets.get(&socket).unwrap().type_;
+    let Some(sock_host) = State::get(env).sockets.get(&socket) else {
+        set_errno(env, EBADF);
+        return -1;
+    };
+    let type_ = sock_host.type_;
     assert!(type_ == SOCK_STREAM);
 
     assert_eq!(flags, 0); // TODO
 
     let num_bytes_written = match type_ {
         SOCK_STREAM => {
-            let mut tcp_stream = env
+            let Some(mut tcp_stream) = env
                 .libc_state
                 .socket
                 .sockets
                 .get(&socket)
-                .unwrap()
-                .tcp_stream
-                .as_ref()
-                .unwrap();
+                .and_then(|s| s.tcp_stream.as_ref())
+            else {
+                set_errno(env, ENOTCONN);
+                return -1;
+            };
             let buf = env.mem.bytes_at(buffer.cast(), length);
             match tcp_stream.write(buf) {
                 Ok(written) => written,

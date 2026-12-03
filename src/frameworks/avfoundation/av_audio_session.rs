@@ -7,15 +7,16 @@
 
 use crate::dyld::{ConstantExports, HostConstant};
 use crate::frameworks::foundation::ns_string;
-use crate::frameworks::foundation::NSUInteger;
+use crate::frameworks::foundation::{NSInteger, NSUInteger};
 use crate::mem::MutPtr;
 use crate::objc::autorelease;
+use crate::objc::msg;
 use crate::objc::msg_class;
 use crate::objc::nil;
 use crate::objc::release;
+use crate::objc::retain;
 use crate::objc::HostObject;
-use crate::objc::{id, objc_classes, ClassExports, TrivialHostObject};
-use crate::todo_objc_setter;
+use crate::objc::{id, objc_classes, ClassExports};
 use crate::Environment;
 
 type AVAudioSessionCategory = id; // NSString *
@@ -93,9 +94,19 @@ pub const CLASSES: ClassExports = objc_classes! {
         env.framework_state.avfoundation.av_audio_session.shared_instance {
         audio_session
     } else {
+        let default_category = ns_string::get_static_str(env, AVAudioSessionCategorySoloAmbient);
+        let default_mode = ns_string::get_static_str(env, "AVAudioSessionModeDefault");
         let new = env.objc.alloc_static_object(
             this,
-            Box::new(TrivialHostObject),
+            Box::new(AVAudioSessionHostObject {
+                category: default_category,
+                category_options: 0,
+                mode: default_mode,
+                active: false,
+                preferred_sample_rate: 44100.0,
+                preferred_io_buffer_duration: 0.023,
+                delegate: nil,
+            }),
             &mut env.mem
         );
         env.framework_state.avfoundation.av_audio_session.shared_instance = Some(new);
@@ -107,30 +118,181 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())release {}
 - (id)autorelease { this }
 
+- (id)delegate {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).delegate
+}
 - (())setDelegate:(id)delegate {
-    todo_objc_setter!(this, delegate);
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).delegate = delegate;
 }
 
+- (id)category {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).category
+}
+- (AVAudioSessionCategoryOptions)categoryOptions {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).category_options
+}
 - (bool)setCategory:(AVAudioSessionCategory)category
               error:(MutPtr<id>)error { // NSError **
-    log!(
-        "TODO: [(AVAudioSession *){:?} setCategory:'{}' error:{:?}] -> true",
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    if category != nil {
+        retain(env, category);
+    }
+    let old = env.objc.borrow::<AVAudioSessionHostObject>(this).category;
+    release(env, old);
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).category = category;
+    log_dbg!(
+        "[(AVAudioSession *){:?} setCategory:'{}' error:{:?}] -> true",
         this,
         ns_string::to_rust_string(env, category),
         error
     );
     true
 }
+- (bool)setCategory:(AVAudioSessionCategory)category
+        withOptions:(AVAudioSessionCategoryOptions)options
+              error:(MutPtr<id>)error {
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).category_options = options;
+    msg![env; this setCategory:category error:error]
+}
+
+- (id)mode {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).mode
+}
+- (bool)setMode:(id)mode error:(MutPtr<id>)error {
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    if mode != nil {
+        retain(env, mode);
+    }
+    let old = env.objc.borrow::<AVAudioSessionHostObject>(this).mode;
+    release(env, old);
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).mode = mode;
+    true
+}
 
 - (bool)setActive:(bool)active
             error:(MutPtr<id>)error { // NSError **
-    log!(
-        "TODO: [(AVAudioSession *){:?} setActive:{} error:{:?}] -> true",
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).active = active;
+    log_dbg!(
+        "[(AVAudioSession *){:?} setActive:{} error:{:?}] -> true",
         this,
         active,
         error
     );
     true
+}
+- (bool)setActive:(bool)active
+      withOptions:(NSUInteger)_options
+            error:(MutPtr<id>)error {
+    msg![env; this setActive:active error:error]
+}
+- (bool)setActive:(bool)active
+        withFlags:(NSInteger)_flags
+            error:(MutPtr<id>)error {
+    msg![env; this setActive:active error:error]
+}
+
+- (bool)overrideOutputAudioPort:(NSUInteger)_port_override
+                          error:(MutPtr<id>)error {
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    true
+}
+
+- (f32)outputVolume {
+    1.0
+}
+- (f32)currentHardwareOutputVolume {
+    1.0
+}
+- (f64)sampleRate {
+    44100.0
+}
+- (f64)preferredSampleRate {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).preferred_sample_rate
+}
+- (bool)setPreferredSampleRate:(f64)rate error:(MutPtr<id>)error {
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).preferred_sample_rate = rate;
+    true
+}
+- (f64)currentHardwareSampleRate {
+    44100.0
+}
+- (f64)preferredHardwareSampleRate {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).preferred_sample_rate
+}
+- (bool)setPreferredHardwareSampleRate:(f64)rate error:(MutPtr<id>)error {
+    msg![env; this setPreferredSampleRate:rate error:error]
+}
+- (f64)IOBufferDuration {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).preferred_io_buffer_duration
+}
+- (f64)preferredIOBufferDuration {
+    env.objc.borrow::<AVAudioSessionHostObject>(this).preferred_io_buffer_duration
+}
+- (bool)setPreferredIOBufferDuration:(f64)duration error:(MutPtr<id>)error {
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    env.objc.borrow_mut::<AVAudioSessionHostObject>(this).preferred_io_buffer_duration = duration;
+    true
+}
+- (NSInteger)outputNumberOfChannels {
+    2
+}
+- (NSInteger)inputNumberOfChannels {
+    1
+}
+- (NSInteger)currentHardwareOutputNumberOfChannels {
+    2
+}
+- (NSInteger)currentHardwareInputNumberOfChannels {
+    1
+}
+- (NSInteger)maximumOutputNumberOfChannels {
+    2
+}
+- (NSInteger)maximumInputNumberOfChannels {
+    1
+}
+- (f64)outputLatency {
+    0.01
+}
+- (f64)inputLatency {
+    0.01
+}
+- (f64)currentHardwareOutputLatency {
+    0.01
+}
+- (f64)currentHardwareInputLatency {
+    0.01
+}
+- (bool)isOtherAudioPlaying {
+    false
+}
+- (bool)secondaryAudioShouldBeSilencedHint {
+    false
+}
+- (bool)isInputAvailable {
+    false
+}
+- (id)currentRoute {
+    let route: id = msg_class![env; AVAudioSessionRouteDescription new];
+    autorelease(env, route)
+}
+- (id)availableInputs {
+    let port = built_in_mic_port(env);
+    msg_class![env; NSArray arrayWithObject:port]
 }
 
 @end
@@ -198,9 +360,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Report built-in microphone as the sole input so games that check
     // `currentRoute.inputs` see that a mic exists.
     let port = built_in_mic_port(env);
-    let arr: id = msg_class![env; NSArray arrayWithObject:port];
-    release(env, port);
-    arr
+    msg_class![env; NSArray arrayWithObject:port]
 }
 
 - (id)outputs {
@@ -234,6 +394,34 @@ pub const CONSTANTS: ConstantExports = &[
     (
         "_AVAudioSessionInterruptionTypeKey",
         HostConstant::NSString("AVAudioSessionInterruptionTypeKey"),
+    ),
+    (
+        "_AVAudioSessionInterruptionOptionKey",
+        HostConstant::NSString("AVAudioSessionInterruptionOptionKey"),
+    ),
+    (
+        "_AVAudioSessionPortBuiltInSpeaker",
+        HostConstant::NSString("Speaker"),
+    ),
+    (
+        "_AVAudioSessionPortHeadphones",
+        HostConstant::NSString("Headphones"),
+    ),
+    (
+        "_AVAudioSessionPortBuiltInReceiver",
+        HostConstant::NSString("Receiver"),
+    ),
+    (
+        "_AVAudioSessionPortBluetoothA2DP",
+        HostConstant::NSString("BluetoothA2DPOutput"),
+    ),
+    (
+        "_AVAudioSessionPortBluetoothHFP",
+        HostConstant::NSString("BluetoothHFP"),
+    ),
+    (
+        "_AVAudioSessionPortLineOut",
+        HostConstant::NSString("LineOut"),
     ),
     (
         "_AVAudioSessionRouteChangeNotification",

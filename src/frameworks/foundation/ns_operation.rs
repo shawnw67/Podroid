@@ -283,10 +283,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     let old_block = env.objc.borrow::<NSOperationHostObject>(this).completion_block;
     release(env, old_block);
 
-    if block != nil {
-        retain(env, block);
-    }
-    env.objc.borrow_mut::<NSOperationHostObject>(this).completion_block = block;
+    let copied = if block != nil {
+        msg![env; block copy]
+    } else {
+        nil
+    };
+    env.objc.borrow_mut::<NSOperationHostObject>(this).completion_block = copied;
 }
 
 - (id)completionBlock {
@@ -409,11 +411,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 + (id)blockOperationWithBlock:(id)block {
     let op: id = msg_class![env; NSBlockOperation alloc];
-    () = msg![env; op init];
+    let op: id = msg![env; op init];
     if block != nil {
         () = msg![env; op addExecutionBlock:block];
     }
-    op
+    autorelease(env, op)
 }
 
 - (())addExecutionBlock:(id)block {
@@ -446,8 +448,9 @@ pub const CLASSES: ClassExports = objc_classes! {
             .borrow::<NSOperationHostObject>(this)
             .execution_blocks
     };
-    retain(env, block);
-    () = msg![env; blocks addObject:block];
+    let copied: id = msg![env; block copy];
+    () = msg![env; blocks addObject:copied];
+    release(env, copied);
 }
 
 - (id)executionBlocks {
@@ -552,11 +555,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         let is_ready: bool = msg![env; op isReady];
         if is_ready {
             () = msg![env; op start];
+            // Remove from queue after execution
+            () = msg![env; operations removeObject:op];
         }
     }
 
-    // Remove from queue after execution
-    () = msg![env; operations removeObject:op];
     release(env, op);
 }
 

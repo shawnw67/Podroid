@@ -23,12 +23,14 @@ use crate::frameworks::foundation::ns_run_loop::{
 };
 use crate::frameworks::foundation::ns_thread::{detach_new_thread_inner, thread_id_for_ns_thread};
 use crate::libc::semaphore::{host_destroy_semaphore, sem_wait};
-use crate::mem::MutVoidPtr;
+use crate::mem::{ConstVoidPtr, MutVoidPtr};
 use crate::objc::{
-    autorelease, id, msg, msg_class, msg_send, msg_send_no_type_checking, nil, objc_classes,
-    retain, Class, ClassExports, NSZonePtr, ObjC, TrivialHostObject, SEL,
+    autorelease, class_conformsToProtocol, class_get_method_imp_ptr, id, msg, msg_class, msg_send,
+    msg_send_no_type_checking, nil, objc_classes, release, retain, Class, ClassExports, NSZonePtr,
+    ObjC, TrivialHostObject, IMP, SEL,
 };
 use crate::Environment;
+use std::any::TypeId;
 
 pub const NSKeyValueChangeKindKey: &str = "kind";
 pub const NSKeyValueChangeNewKey: &str = "new";
@@ -190,6 +192,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg_class![env; NSMethodSignature signatureWithObjCTypes:sig]
 }
 
++ (bool)conformsToProtocol:(id)protocol {
+    class_conformsToProtocol(env, this, protocol)
+}
+
++ (ConstVoidPtr)instanceMethodForSelector:(SEL)sel {
+    class_get_method_imp_ptr(env, this, sel)
+}
+
 + (())initialize {
     // Do nothing
 }
@@ -343,6 +353,101 @@ forUndefinedKey:(id)key { // NSString*
         this, class_name_string, class, key_string, key,
         env.objc.debug_all_class_selectors_as_strings(&env.mem, class).join(", "),
         env.objc.debug_all_class_ivars_as_strings(class).join(", "));
+}
+
+- (id)valueForKey:(id)key { // NSString*
+    if key == nil {
+        return nil;
+    }
+    let key_string = to_rust_string(env, key).into_owned();
+    if key_string.is_empty() {
+        return nil;
+    }
+    let camel_case_key_string = format!(
+        "{}{}",
+        key_string.as_bytes()[0].to_ascii_uppercase() as char,
+        &key_string[1..]
+    );
+    let class: Class = msg![env; this class];
+
+    let candidates = [
+        format!("get{camel_case_key_string}"),
+        key_string.clone(),
+        format!("is{camel_case_key_string}"),
+    ];
+    for name in &candidates {
+        if let Some(sel) = env.objc.lookup_selector(name) {
+            if let Some(imp) = env.objc.class_get_imp(class, sel) {
+                return invoke_kvc_getter(env, this, class, sel, imp);
+            }
+        }
+    }
+
+    let access_sel = env.objc.lookup_selector("accessInstanceVariablesDirectly").unwrap();
+    let access_ivars: bool = msg_send(env, (class, access_sel));
+    if access_ivars {
+        if let Some(ivar_ptr) = env
+            .objc
+            .object_lookup_ivar(&env.mem, this, &format!("_{key_string}"))
+            .or_else(|| env.objc.object_lookup_ivar(&env.mem, this, &format!("_is{camel_case_key_string}")))
+            .or_else(|| env.objc.object_lookup_ivar(&env.mem, this, &key_string))
+            .or_else(|| env.objc.object_lookup_ivar(&env.mem, this, &format!("is{camel_case_key_string}")))
+        {
+            return env.mem.read(ivar_ptr.cast());
+        }
+    }
+
+    msg![env; this valueForUndefinedKey:key]
+}
+
+- (id)valueForUndefinedKey:(id)key { // NSString*
+    let class: Class = ObjC::read_isa(this, &env.mem);
+    let class_name_string = env.objc.get_class_name(class).to_owned();
+    let key_string = to_rust_string(env, key);
+    log!(
+        "Warning: Object {:?} of class {:?} has no getter for key {:?} (valueForUndefinedKey:), returning nil",
+        this,
+        class_name_string,
+        key_string
+    );
+    nil
+}
+
+- (id)valueForKeyPath:(id)key_path { // NSString*
+    if key_path == nil {
+        return nil;
+    }
+    let path = to_rust_string(env, key_path).into_owned();
+    let mut current: id = this;
+    for part in path.split('.') {
+        if current == nil {
+            return nil;
+        }
+        let part_str = from_rust_string(env, part.to_string());
+        current = msg![env; current valueForKey:part_str];
+        release(env, part_str);
+    }
+    current
+}
+
+- (())setValue:(id)value
+    forKeyPath:(id)key_path { // NSString*
+    if key_path == nil {
+        return;
+    }
+    let path = to_rust_string(env, key_path).into_owned();
+    if let Some((prefix, last)) = path.rsplit_once('.') {
+        let prefix_str = from_rust_string(env, prefix.to_string());
+        let target: id = msg![env; this valueForKeyPath:prefix_str];
+        release(env, prefix_str);
+        if target != nil {
+            let last_str = from_rust_string(env, last.to_string());
+            () = msg![env; target setValue:value forKey:last_str];
+            release(env, last_str);
+        }
+    } else {
+        () = msg![env; this setValue:value forKey:key_path];
+    }
 }
 
 - (())willChangeValueForKey:(id)_key { // NSString *
@@ -507,6 +612,16 @@ forUndefinedKey:(id)key { // NSString*
     msg![env; this performSelector:sel onThread:thread withObject:arg waitUntilDone:wait]
 }
 
+- (bool)conformsToProtocol:(id)protocol {
+    let class: Class = msg![env; this class];
+    class_conformsToProtocol(env, class, protocol)
+}
+
+- (ConstVoidPtr)methodForSelector:(SEL)sel {
+    let isa = ObjC::read_isa(this, &env.mem);
+    class_get_method_imp_ptr(env, isa, sel)
+}
+
 // UINibLoadingAdditions protocol
 - (())awakeFromNib {
     // no-op
@@ -516,3 +631,84 @@ forUndefinedKey:(id)key { // NSString*
 
 
 };
+
+fn invoke_kvc_getter(
+    env: &mut crate::Environment,
+    this: id,
+    class: Class,
+    sel: SEL,
+    imp: IMP,
+) -> id {
+    match imp {
+        IMP::Host(host_imp) => {
+            let tid = host_imp.type_info().0;
+            if tid == TypeId::of::<(bool, (id, SEL))>() {
+                let v: bool = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithBool:v]
+            } else if tid == TypeId::of::<(i32, (id, SEL))>() {
+                let v: i32 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithInt:v]
+            } else if tid == TypeId::of::<(u32, (id, SEL))>() {
+                let v: u32 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithUnsignedInt:v]
+            } else if tid == TypeId::of::<(i64, (id, SEL))>() {
+                let v: i64 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithLongLong:v]
+            } else if tid == TypeId::of::<(u64, (id, SEL))>() {
+                let v: u64 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithUnsignedLongLong:v]
+            } else if tid == TypeId::of::<(f32, (id, SEL))>() {
+                let v: f32 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithFloat:v]
+            } else if tid == TypeId::of::<(f64, (id, SEL))>() {
+                let v: f64 = msg_send(env, (this, sel));
+                msg_class![env; NSNumber numberWithDouble:v]
+            } else {
+                msg_send(env, (this, sel))
+            }
+        }
+        IMP::Guest(_) => {
+            let ret_code = env
+                .objc
+                .class_get_method_signature(class, sel)
+                .and_then(|&ptr| {
+                    if ptr.is_null() {
+                        None
+                    } else {
+                        env.mem.cstr_at(ptr).first().copied()
+                    }
+                });
+            match ret_code {
+                Some(b'c' | b'B') => {
+                    let v: bool = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithBool:v]
+                }
+                Some(b'i' | b'l') => {
+                    let v: i32 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithInt:v]
+                }
+                Some(b'I' | b'L') => {
+                    let v: u32 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithUnsignedInt:v]
+                }
+                Some(b'q') => {
+                    let v: i64 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithLongLong:v]
+                }
+                Some(b'Q') => {
+                    let v: u64 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithUnsignedLongLong:v]
+                }
+                Some(b'f') => {
+                    let v: f32 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithFloat:v]
+                }
+                Some(b'd') => {
+                    let v: f64 = msg_send(env, (this, sel));
+                    msg_class![env; NSNumber numberWithDouble:v]
+                }
+                _ => msg_send(env, (this, sel)),
+            }
+        }
+    }
+}

@@ -38,6 +38,7 @@ pub(super) enum NSValueHostObject {
     CGSize(CGSize),
     CGRect(CGRect),
     CATransform3D(CATransform3D),
+    Bytes { encoding: String, bytes: Vec<u8> },
 }
 impl HostObject for NSValueHostObject {}
 
@@ -122,6 +123,37 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg_class![env; NSNumber numberWithUnsignedInt:(ptr.to_bits())]
 }
 
++ (id)valueWithNonretainedObject:(id)object {
+    msg_class![env; NSNumber numberWithUnsignedInt:(object.to_bits())]
+}
+
++ (id)value:(ConstVoidPtr)value withObjCType:(ConstPtr<u8>)type_ptr {
+    msg![env; this valueWithBytes:value objCType:type_ptr]
+}
+
++ (id)valueWithBytes:(ConstVoidPtr)value objCType:(ConstPtr<u8>)type_ptr {
+    let enc = if type_ptr.is_null() {
+        String::new()
+    } else {
+        String::from_utf8_lossy(env.mem.cstr_at(type_ptr)).into_owned()
+    };
+    let size = objc_type_size(&enc).unwrap_or(4);
+    let bytes = if value.is_null() || size == 0 {
+        vec![0u8; size]
+    } else {
+        env.mem.bytes_at(value.cast(), size as u32).to_vec()
+    };
+    let host_object = Box::new(NSValueHostObject::Bytes {
+        encoding: enc,
+        bytes,
+    });
+    let nsvalue_class = env.objc.get_known_class("NSValue", &mut env.mem);
+    let new = env
+        .objc
+        .alloc_object(nsvalue_class, host_object, &mut env.mem);
+    autorelease(env, new)
+}
+
 + (id)valueWithCGPoint:(CGPoint)value {
     let host_object = Box::new(NSValueHostObject::CGPoint(value));
     let new = env.objc.alloc_object(this, host_object, &mut env.mem);
@@ -185,11 +217,96 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (MutVoidPtr)pointerValue {
     let class: Class = msg![env; this class];
-    assert!(class == env.objc.get_known_class("NSNumber", &mut env.mem));
-    // According to the docs, `If the value object was not created to hold
-    // a pointer-sized data item, the result is undefined.`
-    let val = msg![env; this unsignedIntValue];
-    MutVoidPtr::from_bits(val)
+    if class == env.objc.get_known_class("NSNumber", &mut env.mem) {
+        let val: u32 = msg![env; this unsignedIntValue];
+        return MutVoidPtr::from_bits(val);
+    }
+    if let Some(NSValueHostObject::Bytes { bytes, .. }) = env
+        .objc
+        .get_host_object(this)
+        .and_then(|o| o.as_any().downcast_ref::<NSValueHostObject>())
+    {
+        if bytes.len() >= 4 {
+            let bits = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            return MutVoidPtr::from_bits(bits);
+        }
+    }
+    MutVoidPtr::null()
+}
+
+- (id)nonretainedObjectValue {
+    let ptr: MutVoidPtr = msg![env; this pointerValue];
+    ptr.cast()
+}
+
+- (())getValue:(MutVoidPtr)buffer {
+    if buffer.is_null() {
+        return;
+    }
+    let class: Class = msg![env; this class];
+    if class == env.objc.get_known_class("NSNumber", &mut env.mem) {
+        let num = env.objc.borrow::<NSNumberHostObject>(this);
+        match *num {
+            NSNumberHostObject::Bool(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::Char(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::Short(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::UnsignedShort(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::Int(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::UnsignedInt(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::LongLong(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::UnsignedLongLong(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::Float(v) => env.mem.write(buffer.cast(), v),
+            NSNumberHostObject::Double(v) => env.mem.write(buffer.cast(), v),
+        }
+        return;
+    }
+    let val = env.objc.borrow::<NSValueHostObject>(this);
+    match val {
+        NSValueHostObject::CGPoint(p) => {
+            let p = *p;
+            env.mem.write(buffer.cast(), p);
+        }
+        NSValueHostObject::CGSize(s) => {
+            let s = *s;
+            env.mem.write(buffer.cast(), s);
+        }
+        NSValueHostObject::CGRect(r) => {
+            let r = *r;
+            env.mem.write(buffer.cast(), r);
+        }
+        NSValueHostObject::CATransform3D(t) => {
+            let t = *t;
+            env.mem.write(buffer.cast(), t);
+        }
+        NSValueHostObject::Bytes { bytes, .. } => {
+            let bytes = bytes.clone();
+            if !bytes.is_empty() {
+                env.mem
+                    .bytes_at_mut(buffer.cast(), bytes.len() as u32)
+                    .copy_from_slice(&bytes);
+            }
+        }
+    }
+}
+
+- (ConstPtr<u8>)objCType {
+    let enc_str: &'static str = match env.objc.borrow::<NSValueHostObject>(this) {
+        NSValueHostObject::CGPoint(_) => "{CGPoint=ff}",
+        NSValueHostObject::CGSize(_) => "{CGSize=ff}",
+        NSValueHostObject::CGRect(_) => "{CGRect={CGPoint=ff}{CGSize=ff}}",
+        NSValueHostObject::CATransform3D(_) => "{CATransform3D=ffffffffffffffff}",
+        NSValueHostObject::Bytes { encoding, .. } => {
+            let enc = encoding.clone();
+            let ptr = env.mem.alloc_and_write_cstr(enc.as_bytes());
+            return ptr.cast_const();
+        }
+    };
+    *env.framework_state
+        .foundation
+        .ns_value
+        .encodings
+        .entry(enc_str)
+        .or_insert_with(|| env.mem.alloc_and_write_cstr(enc_str.as_bytes()).cast_const())
 }
 
 @end
@@ -639,4 +756,114 @@ pub fn is_conversion_lossless(env: &mut Environment, this: id, type_: CFNumberTy
         _ => unimplemented!("is_conversion_lossless for {}", type_),
     };
     msg![env; this isEqualToNumber:num2]
+}
+
+fn objc_type_size(enc: &str) -> Option<usize> {
+    let mut pos = 0;
+    let (_, size) = objc_type_align_size(enc.as_bytes(), &mut pos)?;
+    Some(size)
+}
+
+fn objc_type_align_size(bytes: &[u8], pos: &mut usize) -> Option<(usize, usize)> {
+    // Skip qualifiers (const/in/inout/out/bycopy/byref/oneway) and field names
+    // ("name")
+    while *pos < bytes.len() {
+        match bytes[*pos] {
+            b'r' | b'n' | b'N' | b'o' | b'O' | b'R' | b'V' => *pos += 1,
+            b'"' => {
+                *pos += 1;
+                while *pos < bytes.len() && bytes[*pos] != b'"' {
+                    *pos += 1;
+                }
+                if *pos < bytes.len() {
+                    *pos += 1;
+                }
+            }
+            _ => break,
+        }
+    }
+    let ch = *bytes.get(*pos)?;
+    *pos += 1;
+    match ch {
+        b'c' | b'C' | b'B' => Some((1, 1)),
+        b's' | b'S' => Some((2, 2)),
+        b'i' | b'I' | b'l' | b'L' | b'f' | b'*' | b'@' | b'#' | b':' => {
+            if ch == b'@' && bytes.get(*pos) == Some(&b'?') {
+                *pos += 1;
+            }
+            Some((4, 4))
+        }
+        b'q' | b'Q' | b'd' => Some((4, 8)), // 32-bit ARMv7 iOS aligns 64-bit types to 4 or 8 (max 4 on iOS armv7 ABI!)
+        b'v' => Some((1, 0)),
+        b'^' => {
+            // Pointer to another type: consume pointee, size is 4 bytes.
+            let _ = objc_type_align_size(bytes, pos);
+            Some((4, 4))
+        }
+        b'[' => {
+            let start = *pos;
+            while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
+                *pos += 1;
+            }
+            let count: usize = std::str::from_utf8(&bytes[start..*pos])
+                .ok()?
+                .parse()
+                .ok()?;
+            let (align, elem_size) = objc_type_align_size(bytes, pos)?;
+            if bytes.get(*pos) == Some(&b']') {
+                *pos += 1;
+            }
+            Some((align, elem_size.checked_mul(count)?))
+        }
+        b'{' => {
+            while *pos < bytes.len() && bytes[*pos] != b'=' && bytes[*pos] != b'}' {
+                *pos += 1;
+            }
+            if bytes.get(*pos) == Some(&b'}') {
+                *pos += 1;
+                return Some((1, 0));
+            }
+            if bytes.get(*pos) == Some(&b'=') {
+                *pos += 1;
+            }
+            let mut max_align = 1usize;
+            let mut offset = 0usize;
+            while *pos < bytes.len() && bytes[*pos] != b'}' {
+                let (a, s) = objc_type_align_size(bytes, pos)?;
+                max_align = max_align.max(a);
+                offset = (offset + a - 1) & !(a - 1);
+                offset += s;
+            }
+            if bytes.get(*pos) == Some(&b'}') {
+                *pos += 1;
+            }
+            let total = (offset + max_align - 1) & !(max_align - 1);
+            Some((max_align, total))
+        }
+        b'(' => {
+            while *pos < bytes.len() && bytes[*pos] != b'=' && bytes[*pos] != b')' {
+                *pos += 1;
+            }
+            if bytes.get(*pos) == Some(&b')') {
+                *pos += 1;
+                return Some((1, 0));
+            }
+            if bytes.get(*pos) == Some(&b'=') {
+                *pos += 1;
+            }
+            let mut max_align = 1usize;
+            let mut max_size = 0usize;
+            while *pos < bytes.len() && bytes[*pos] != b')' {
+                let (a, s) = objc_type_align_size(bytes, pos)?;
+                max_align = max_align.max(a);
+                max_size = max_size.max(s);
+            }
+            if bytes.get(*pos) == Some(&b')') {
+                *pos += 1;
+            }
+            let total = (max_size + max_align - 1) & !(max_align - 1);
+            Some((max_align, total))
+        }
+        _ => None,
+    }
 }

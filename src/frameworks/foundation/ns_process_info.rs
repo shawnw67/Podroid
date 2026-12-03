@@ -44,6 +44,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)arguments {
+    assert_process_info_singleton(env, this);
+    let exec_path = ns_string::from_rust_string(env, env.bundle.executable_path().as_str().to_string());
+    let array = super::ns_array::from_vec(env, vec![exec_path]);
+    autorelease(env, array)
+}
+
 - (id)environment {
     // Snapshot the emulated process environment, not the host's variables.
     let vars: Vec<(String, String)> = env.env_vars.iter().map(|(key, value)| {

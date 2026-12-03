@@ -5,11 +5,15 @@
  */
 //! JSON writing for Foundation collections (used by P2G's iOS 7 startup).
 
-use super::{ns_string, ns_value::NSNumberHostObject, NSInteger, NSUInteger};
+use super::{ns_data, ns_string, ns_value::NSNumberHostObject, NSInteger, NSUInteger};
 use crate::mem::MutPtr;
-use crate::objc::{id, msg, msg_class, nil, objc_classes, ClassExports};
+use crate::objc::{autorelease, id, msg, msg_class, nil, objc_classes, release, ClassExports};
 use crate::Environment;
 use serde_json::{Number, Value};
+
+const NSJSONReadingMutableContainers: NSUInteger = 1 << 0;
+const NSJSONReadingMutableLeaves: NSUInteger = 1 << 1;
+const NSJSONReadingAllowFragments: NSUInteger = 1 << 2;
 
 fn is_kind(env: &mut Environment, object: id, name: &str) -> bool {
     let class = env.objc.get_known_class(name, &mut env.mem);
@@ -83,6 +87,85 @@ fn document(env: &mut Environment, object: id) -> Option<Value> {
     matches!(value, Value::Array(_) | Value::Object(_)).then_some(value)
 }
 
+fn objc_from_value(env: &mut Environment, val: &Value, options: NSUInteger) -> id {
+    let mutable_containers = (options & NSJSONReadingMutableContainers) != 0;
+    let mutable_leaves = (options & NSJSONReadingMutableLeaves) != 0;
+    match val {
+        Value::Null => {
+            let null_obj: id = msg_class![env; NSNull null];
+            let _: id = msg![env; null_obj retain];
+            null_obj
+        }
+        Value::Bool(b) => {
+            let num: id = msg_class![env; NSNumber alloc];
+            msg![env; num initWithBool:(*b)]
+        }
+        Value::Number(n) => {
+            let num: id = msg_class![env; NSNumber alloc];
+            if let Some(i) = n.as_i64() {
+                msg![env; num initWithLongLong:i]
+            } else if let Some(u) = n.as_u64() {
+                msg![env; num initWithUnsignedLongLong:u]
+            } else {
+                msg![env; num initWithDouble:(n.as_f64().unwrap_or(0.0))]
+            }
+        }
+        Value::String(s) => {
+            let s_obj = ns_string::from_rust_string(env, s.clone());
+            if mutable_leaves {
+                let mut_s: id = msg![env; s_obj mutableCopy];
+                release(env, s_obj);
+                mut_s
+            } else {
+                s_obj
+            }
+        }
+        Value::Array(items) => {
+            let arr: id = msg_class![env; NSMutableArray alloc];
+            let arr: id = msg![env; arr initWithCapacity:(items.len() as NSUInteger)];
+            for item in items {
+                let child = objc_from_value(env, item, options);
+                () = msg![env; arr addObject:child];
+                release(env, child);
+            }
+            if mutable_containers {
+                arr
+            } else {
+                let imm: id = msg![env; arr copy];
+                release(env, arr);
+                imm
+            }
+        }
+        Value::Object(map) => {
+            let dict: id = msg_class![env; NSMutableDictionary alloc];
+            let dict: id = msg![env; dict initWithCapacity:(map.len() as NSUInteger)];
+            for (k, v) in map {
+                let key = ns_string::from_rust_string(env, k.clone());
+                let child = objc_from_value(env, v, options);
+                () = msg![env; dict setObject:child forKey:key];
+                release(env, key);
+                release(env, child);
+            }
+            if mutable_containers {
+                dict
+            } else {
+                let imm: id = msg![env; dict copy];
+                release(env, dict);
+                imm
+            }
+        }
+    }
+}
+
+fn write_json_error(env: &mut Environment, error: MutPtr<id>) {
+    if !error.is_null() {
+        let domain = ns_string::get_static_str(env, "NSCocoaErrorDomain");
+        let code: NSInteger = 3840;
+        let failure: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
+        env.mem.write(error, failure);
+    }
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 (env, this, _cmd);
 
@@ -100,18 +183,39 @@ pub const CLASSES: ClassExports = objc_classes! {
         }
     });
     let Some(bytes) = bytes else {
-        if !error.is_null() {
-            let domain = ns_string::get_static_str(env, "NSCocoaErrorDomain");
-            let code: NSInteger = 3840;
-            let failure: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
-            env.mem.write(error, failure);
-        }
+        write_json_error(env, error);
         return nil;
     };
     let length: NSUInteger = bytes.len().try_into().unwrap();
     let buffer = env.mem.alloc(length);
     env.mem.bytes_at_mut(buffer.cast(), length).copy_from_slice(&bytes);
     msg_class![env; NSData dataWithBytesNoCopy:buffer length:length]
+}
+
++ (id)JSONObjectWithData:(id)data options:(NSUInteger)options error:(MutPtr<id>)error {
+    if data == nil {
+        write_json_error(env, error);
+        return nil;
+    }
+    let slice = ns_data::to_rust_slice(env, data).to_vec();
+    let parsed: Value = match serde_json::from_slice(&slice) {
+        Ok(v) => v,
+        Err(e) => {
+            log_dbg!("NSJSONSerialization parse error: {}", e);
+            write_json_error(env, error);
+            return nil;
+        }
+    };
+    let allow_fragments = (options & NSJSONReadingAllowFragments) != 0;
+    if !allow_fragments && !matches!(parsed, Value::Array(_) | Value::Object(_)) {
+        write_json_error(env, error);
+        return nil;
+    }
+    if !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    let obj = objc_from_value(env, &parsed, options);
+    autorelease(env, obj)
 }
 @end
 };

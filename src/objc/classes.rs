@@ -1118,18 +1118,22 @@ pub(super) fn objc_getClass(env: &mut Environment, name: ConstPtr<u8>) -> id {
 
 pub(super) fn class_getSuperclass(env: &mut Environment, cls: Class) -> Class {
     if cls == nil {
-        nil
-    } else {
-        env.objc.borrow::<ClassHostObject>(cls).superclass
+        return nil;
     }
+    env.objc
+        .get_host_object(cls)
+        .and_then(|obj| obj.as_any().downcast_ref::<ClassHostObject>())
+        .map_or(nil, |c| c.superclass)
 }
 
 pub(super) fn class_getInstanceSize(env: &mut Environment, cls: Class) -> GuestUSize {
     if cls == nil {
-        0
-    } else {
-        env.objc.borrow::<ClassHostObject>(cls).instance_size
+        return 0;
     }
+    env.objc
+        .get_host_object(cls)
+        .and_then(|obj| obj.as_any().downcast_ref::<ClassHostObject>())
+        .map_or(0, |c| c.instance_size)
 }
 
 pub(super) fn class_getProperty(
@@ -1934,6 +1938,24 @@ pub fn method_getArgumentType(
 /// `m` is one of our opaque `Method` handles (see [method_handle_for]); we
 /// decode it to a (class, selector) pair and return the guest function
 /// pointer of the installed implementation.
+pub fn class_get_method_imp_ptr(env: &mut Environment, cls: Class, sel: SEL) -> ConstVoidPtr {
+    if cls == nil {
+        return ConstVoidPtr::null();
+    }
+    let mut class = cls;
+    while class != nil {
+        if let Some(imp) = imp_at(env, class, sel) {
+            return imp_to_guest_ptr(env, class, sel, imp);
+        }
+        class = env
+            .objc
+            .get_host_object(class)
+            .and_then(|obj| obj.as_any().downcast_ref::<ClassHostObject>())
+            .map_or(nil, |c| c.superclass);
+    }
+    ConstVoidPtr::null()
+}
+
 pub fn method_getImplementation(env: &mut crate::Environment, m: ConstVoidPtr) -> ConstVoidPtr {
     let Some((cls, sel)) = method_handle_decode(env, m) else {
         return ConstVoidPtr::null();
@@ -2530,6 +2552,58 @@ fn class_conforms_to_protocol(objc: &ObjC, mem: &Mem, cls: Class, protocol: id) 
             return true;
         }
         current = superclass;
+    }
+    // Host-defined Foundation/UIKit classes do not have Mach-O protocol lists,
+    // so check well-known protocols dynamically by method/class conformance.
+    let name_ptr = protocol_get_name(mem, protocol);
+    if !name_ptr.is_null() {
+        if let Ok(proto_name) = mem.cstr_at_utf8(name_ptr) {
+            match proto_name {
+                "NSObject" => return true,
+                "NSCopying" => return objc.class_has_method_named(cls, "copyWithZone:"),
+                "NSMutableCopying" => {
+                    return objc.class_has_method_named(cls, "mutableCopyWithZone:")
+                }
+                "NSCoding" | "NSSecureCoding" => {
+                    if objc.class_has_method_named(cls, "encodeWithCoder:")
+                        || objc.class_has_method_named(cls, "initWithCoder:")
+                    {
+                        return true;
+                    }
+                    let mut c = cls;
+                    while !c.is_null() {
+                        let Some(ho) = objc.get_host_object(c) else {
+                            break;
+                        };
+                        let Some(co) = ho.as_any().downcast_ref::<ClassHostObject>() else {
+                            break;
+                        };
+                        if matches!(
+                            co.name.as_str(),
+                            "NSString"
+                                | "NSData"
+                                | "NSDate"
+                                | "NSValue"
+                                | "NSNumber"
+                                | "NSArray"
+                                | "NSDictionary"
+                                | "NSSet"
+                                | "NSURL"
+                                | "NSError"
+                                | "NSNull"
+                                | "NSUUID"
+                                | "UIColor"
+                                | "UIImage"
+                                | "UIFont"
+                        ) {
+                            return true;
+                        }
+                        c = co.superclass;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     false
 }

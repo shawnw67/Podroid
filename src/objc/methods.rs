@@ -184,9 +184,8 @@ impl ClassHostObject {
 }
 
 impl ObjC {
-    /// Checks if the provided class has a method in its class chain (that is
-    /// to say, objects of the given class respond to a selector).
-    pub fn class_has_method(&self, class: Class, sel: SEL) -> bool {
+    /// Looks up the IMP for a selector on a class or its superclasses.
+    pub fn class_get_imp(&self, class: Class, sel: SEL) -> Option<IMP> {
         let mut class = class;
         loop {
             let &ClassHostObject {
@@ -194,14 +193,20 @@ impl ObjC {
                 ref methods,
                 ..
             } = self.borrow(class);
-            if methods.contains_key(&sel) {
-                return true;
+            if let Some(&imp) = methods.get(&sel) {
+                return Some(imp);
             } else if superclass == nil {
-                return false;
+                return None;
             } else {
                 class = superclass;
             }
         }
+    }
+
+    /// Checks if the provided class has a method in its class chain (that is
+    /// to say, objects of the given class respond to a selector).
+    pub fn class_has_method(&self, class: Class, sel: SEL) -> bool {
+        self.class_get_imp(class, sel).is_some()
     }
 
     /// Variant of `class_has_method` which doesn't account for inheritance.

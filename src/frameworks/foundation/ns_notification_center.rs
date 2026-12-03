@@ -86,9 +86,35 @@ pub fn remove_every_cf_observer(env: &mut Environment, center: id, observer: id)
     host_obj.cf_observers.retain(|cf| cf.observer != observer);
 }
 
+struct BlockObserverHostObject {
+    block: id,
+}
+impl HostObject for BlockObserverHostObject {}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
+
+@implementation _Podroid_NSNotificationBlockObserver: NSObject
+
+- (())_Podroid_handleNotification:(id)notification {
+    let block = env.objc.borrow::<BlockObserverHostObject>(this).block;
+    if block == nil {
+        return;
+    }
+    let invoke_ptr: u32 = env.mem.read(block.cast::<u32>() + 3u32);
+    if invoke_ptr == 0 {
+        return;
+    }
+    let invoke = GuestFunction::from_addr_with_thumb_bit(invoke_ptr);
+    let _: () = invoke.call_from_host(env, (block, notification));
+}
+
+- (())dealloc {
+    env.objc.dealloc_object(this, &mut env.mem)
+}
+
+@end
 
 @implementation NSNotificationCenter: NSObject
 
@@ -169,6 +195,27 @@ pub const CLASSES: ClassExports = objc_classes! {
     if controller_notification {
         crate::frameworks::game_controller::request_input(env);
     }
+}
+
+- (id)addObserverForName:(NSNotificationName)name
+                  object:(id)object
+                   queue:(id)_queue
+              usingBlock:(id)block {
+    let token_class = env
+        .objc
+        .get_known_class("_Podroid_NSNotificationBlockObserver", &mut env.mem);
+    let token = env.objc.alloc_object(
+        token_class,
+        Box::new(BlockObserverHostObject { block }),
+        &mut env.mem,
+    );
+    let sel = env
+        .objc
+        .lookup_selector("_Podroid_handleNotification:")
+        .unwrap();
+    () = msg![env; this addObserver:token selector:sel name:name object:object];
+    // Keep the token alive while registered (released if never removed).
+    token
 }
 
 - (())removeObserver:(id)observer {

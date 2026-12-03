@@ -74,23 +74,21 @@ fn CFDictionaryCreateCopy(
 fn CFDictionaryCreateMutableCopy(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    capacity: CFIndex,
+    _capacity: CFIndex,
     dict: CFDictionaryRef,
 ) -> CFMutableDictionaryRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
-    assert_eq!(capacity, 0); // Nonzero capacity semantics are not implemented.
     msg![env; dict mutableCopy]
 }
 
 fn CFDictionaryCreateMutable(
     env: &mut Environment,
     allocator: CFAllocatorRef,
-    capacity: CFIndex,
+    _capacity: CFIndex,
     key_callbacks: ConstPtr<CFDictionaryKeyCallBacks>,
     value_callbacks: ConstPtr<CFDictionaryValueCallBacks>,
 ) -> CFMutableDictionaryRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
-    assert_eq!(capacity, 0); // TODO: fixed capacity support
 
     let new = msg_class![env; _Podroid_NSMutableDictionary_non_retaining alloc];
     msg![env; new initWithKeyCallbacks:key_callbacks andValueCallbacks:value_callbacks]

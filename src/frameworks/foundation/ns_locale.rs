@@ -39,6 +39,19 @@ pub const CONSTANTS: ConstantExports = &[
         "_NSLocaleIdentifier",
         HostConstant::NSString(NSLocaleIdentifier),
     ),
+    ("_NSLocaleCurrencyCode", HostConstant::NSString("currency")),
+    (
+        "_NSLocaleCurrencySymbol",
+        HostConstant::NSString("kCFLocaleCurrencySymbolKey"),
+    ),
+    (
+        "_NSLocaleDecimalSeparator",
+        HostConstant::NSString("kCFLocaleDecimalSeparatorKey"),
+    ),
+    (
+        "_NSLocaleGroupingSeparator",
+        HostConstant::NSString("kCFLocaleGroupingSeparatorKey"),
+    ),
 ];
 
 #[derive(Default)]
@@ -235,6 +248,66 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
++ (id)availableLocaleIdentifiers {
+    let ids = [
+        "en_US", "en_GB", "fr_FR", "de_DE", "it_IT", "es_ES", "pt_BR", "ru_RU", "ja_JP", "ko_KR",
+        "zh_CN", "zh_TW", "zh-Hans", "zh-Hant", "nl_NL", "sv_SE", "pl_PL", "tr_TR",
+    ];
+    let strings: Vec<id> = ids
+        .iter()
+        .map(|s| ns_string::from_rust_string(env, (*s).to_string()))
+        .collect();
+    let arr = ns_array::from_vec(env, strings);
+    autorelease(env, arr)
+}
+
++ (id)ISOLanguageCodes {
+    let codes = [
+        "en", "fr", "de", "it", "es", "pt", "ru", "ja", "ko", "zh", "ar", "nl", "sv", "pl", "tr",
+        "da", "fi", "nb", "no", "cs", "el", "he", "hi", "hu", "id", "ms", "ro", "sk", "th", "uk",
+        "vi",
+    ];
+    let strings: Vec<id> = codes
+        .iter()
+        .map(|s| ns_string::from_rust_string(env, (*s).to_string()))
+        .collect();
+    let arr = ns_array::from_vec(env, strings);
+    autorelease(env, arr)
+}
+
++ (id)ISOCountryCodes {
+    let codes = [
+        "US", "GB", "FR", "DE", "IT", "ES", "PT", "BR", "RU", "JP", "KR", "CN", "TW", "HK", "AU",
+        "CA", "NL", "SE", "PL", "TR", "SA", "IN", "MX", "CH",
+    ];
+    let strings: Vec<id> = codes
+        .iter()
+        .map(|s| ns_string::from_rust_string(env, (*s).to_string()))
+        .collect();
+    let arr = ns_array::from_vec(env, strings);
+    autorelease(env, arr)
+}
+
++ (id)ISOCurrencyCodes {
+    let codes = ["USD", "EUR", "GBP", "JPY", "CNY", "KRW", "RUB", "AUD", "CAD", "CHF", "BRL"];
+    let strings: Vec<id> = codes
+        .iter()
+        .map(|s| ns_string::from_rust_string(env, (*s).to_string()))
+        .collect();
+    let arr = ns_array::from_vec(env, strings);
+    autorelease(env, arr)
+}
+
++ (id)commonISOCurrencyCodes {
+    msg![env; this ISOCurrencyCodes]
+}
+
++ (id)localeWithLocaleIdentifier:(id)string { // NSString *
+    let locale: id = msg![env; this alloc];
+    let locale: id = msg![env; locale initWithLocaleIdentifier:string];
+    autorelease(env, locale)
+}
+
 // TODO: constructors, more accessors
 
 - (id)initWithLocaleIdentifier:(id)string { // NSString *
@@ -304,7 +377,14 @@ pub const CLASSES: ClassExports = objc_classes! {
             language_code
         },
         NSLocaleVariantCode => nil,
-        _ => unimplemented!()
+        "currency" | "kCFLocaleCurrencyCodeKey" => ns_string::get_static_str(env, "USD"),
+        "kCFLocaleCurrencySymbolKey" => ns_string::get_static_str(env, "$"),
+        "kCFLocaleDecimalSeparatorKey" => ns_string::get_static_str(env, "."),
+        "kCFLocaleGroupingSeparatorKey" => ns_string::get_static_str(env, ","),
+        other => {
+            log_dbg!("TODO: [(NSLocale *){:?} objectForKey:{:?}] -> nil", this, other);
+            nil
+        }
     }
 }
 

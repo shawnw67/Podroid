@@ -270,6 +270,13 @@ pub fn present_pixels(env: &mut Environment, layer: id, pixels: Vec<u8>, width: 
     host_obj.gles_texture_is_up_to_date = false;
 }
 
+/// Clear any previously read-back pixels when a `CAEAGLLayer` switches back to
+/// direct (fast-path) presentation.
+pub fn clear_presented_pixels(env: &mut Environment, layer: id) {
+    let host_obj = env.objc.borrow_mut::<CALayerHostObject>(layer);
+    host_obj.presented_pixels = None;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

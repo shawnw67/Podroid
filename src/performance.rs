@@ -29,6 +29,7 @@ impl Mode {
             _ => Err(format!("Unknown performance test {value:?}")),
         }
     }
+    #[allow(dead_code)]
     pub fn quiet(self) -> bool {
         matches!(self, Self::QuietLog | Self::LowResolutionQuietLog)
     }

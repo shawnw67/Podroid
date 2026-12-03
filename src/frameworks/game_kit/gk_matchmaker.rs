@@ -126,6 +126,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     crate::network_trace::callback_not_scheduled(env, "GKMatchmaker.addPlayersToMatch", _handler.to_bits());
     log!("TODO: [GKMatchmaker addPlayersToMatch:{:?} matchRequest:{:?} completionHandler:]: there's no Game Center", match_, request);
 }
+- (())setInviteHandler:(id)_handler {
+    log!("TODO: [GKMatchmaker setInviteHandler:] (ignored)");
+}
+- (id)inviteHandler {
+    crate::objc::nil
+}
+
 - (())finishMatchmakingForMatch:(id)_match {
     if super::local_network::enabled(env) {super::local_network::finish(env,_match);}
 }

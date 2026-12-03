@@ -59,6 +59,63 @@ pub const CONSTANTS: ConstantExports = &[
         "_NSFileTypeRegular",
         HostConstant::NSString(NSFileTypeRegular),
     ),
+    (
+        "_NSFileCreationDate",
+        HostConstant::NSString("NSFileCreationDate"),
+    ),
+    (
+        "_NSFilePosixPermissions",
+        HostConstant::NSString("NSFilePosixPermissions"),
+    ),
+    (
+        "_NSFileOwnerAccountName",
+        HostConstant::NSString("NSFileOwnerAccountName"),
+    ),
+    (
+        "_NSFileGroupOwnerAccountName",
+        HostConstant::NSString("NSFileGroupOwnerAccountName"),
+    ),
+    (
+        "_NSFileReferenceCount",
+        HostConstant::NSString("NSFileReferenceCount"),
+    ),
+    (
+        "_NSFileDeviceIdentifier",
+        HostConstant::NSString("NSFileDeviceIdentifier"),
+    ),
+    (
+        "_NSFileExtensionHidden",
+        HostConstant::NSString("NSFileExtensionHidden"),
+    ),
+    (
+        "_NSFileImmutable",
+        HostConstant::NSString("NSFileImmutable"),
+    ),
+    (
+        "_NSFileAppendOnly",
+        HostConstant::NSString("NSFileAppendOnly"),
+    ),
+    ("_NSFileBusy", HostConstant::NSString("NSFileBusy")),
+    (
+        "_NSFileProtectionKey",
+        HostConstant::NSString("NSFileProtectionKey"),
+    ),
+    (
+        "_NSFileProtectionNone",
+        HostConstant::NSString("NSFileProtectionNone"),
+    ),
+    (
+        "_NSFileProtectionComplete",
+        HostConstant::NSString("NSFileProtectionComplete"),
+    ),
+    (
+        "_NSFileProtectionCompleteUnlessOpen",
+        HostConstant::NSString("NSFileProtectionCompleteUnlessOpen"),
+    ),
+    (
+        "_NSFileProtectionCompleteUntilFirstUserAuthentication",
+        HostConstant::NSString("NSFileProtectionCompleteUntilFirstUserAuthentication"),
+    ),
 ];
 
 fn NSSearchPathForDirectoriesInDomains(
@@ -239,6 +296,29 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, urls)
 }
 
+- (id)URLForDirectory:(NSSearchPathDirectory)directory
+             inDomain:(NSSearchPathDomainMask)domain
+    appropriateForURL:(id)_url
+               create:(bool)should_create
+                error:(MutPtr<id>)error {
+    let urls: id = msg![env; this URLsForDirectory:directory inDomains:domain];
+    let count: NSUInteger = msg![env; urls count];
+    if count == 0 {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return nil;
+    }
+    let url: id = msg![env; urls objectAtIndex:0u32];
+    if should_create {
+        let _: bool = msg![env; this createDirectoryAtURL:url
+                              withIntermediateDirectories:true
+                                               attributes:nil
+                                                    error:error];
+    }
+    url
+}
+
 - (id)currentDirectoryPath {
     ns_string::from_rust_string(env, env.fs.working_directory().as_str().to_string())
 }
@@ -287,7 +367,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (bool)createFileAtPath:(id)path // NSString*
                 contents:(id)data // NSData*
               attributes:(id)attributes { // NSDictionary*
-    assert!(attributes == nil); // TODO
+    if attributes != nil {
+        log_dbg!(
+            "TODO: [(NSFileManager *){:?} createFileAtPath:contents:attributes:] ignoring attributes {:?}",
+            this,
+            attributes
+        );
+    }
     if data == nil {
         let empty: id = msg_class![env; NSData new];
         let res: bool = msg![env; empty writeToFile:path atomically:false];
@@ -302,20 +388,28 @@ pub const CLASSES: ClassExports = objc_classes! {
                    error:(MutPtr<id>)out_error { // NSError**
     // TODO: call delegate
     let path = ns_string::to_rust_string(env, path); // TODO: avoid copy
-    match env.fs.remove(GuestPath::new(&path)) {
-        Ok(()) => true,
-        Err(err) => {
+    match remove_item_recursive(&mut env.fs, GuestPath::new(&path)) {
+        Ok(()) => {
             if !out_error.is_null() {
-                match err {
-                    FsError::DoesNotExist => {
-                        let domain = get_static_str(env, NSCocoaErrorDomain);
-                        let error = msg_class![env; NSError alloc];
-                        let error = msg![env; error initWithDomain:domain code:NSFileReadNoSuchFileError userInfo:nil];
-                        autorelease(env, error);
-                        env.mem.write(out_error, error);
-                    }
-                    _ => unimplemented!()
-                }
+                env.mem.write(out_error, nil);
+            }
+            true
+        }
+        Err(err) => {
+            log_dbg!(
+                "[(NSFileManager *){:?} removeItemAtPath:{:?} error:] failed: {:?}",
+                this,
+                path,
+                err
+            );
+            if !out_error.is_null() {
+                let code = match err {
+                    FsError::DoesNotExist => NSFileReadNoSuchFileError,
+                    _ => 512, // NSFileWriteUnknownError
+                };
+                let domain = get_static_str(env, NSCocoaErrorDomain);
+                let error: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
+                env.mem.write(out_error, error);
             }
             false
         }
@@ -329,10 +423,28 @@ pub const CLASSES: ClassExports = objc_classes! {
     let path = ns_string::to_rust_string(env, path); // TODO: avoid copy
     let toPath = ns_string::to_rust_string(env, toPath); // TODO: avoid copy
     match env.fs.rename(GuestPath::new(&path), GuestPath::new(&toPath)) {
-        Ok(()) => true,
-        Err(_) => {
+        Ok(()) => {
             if !error.is_null() {
-               todo!(); // TODO: create an NSError if requested
+                env.mem.write(error, nil);
+            }
+            true
+        }
+        Err(err) => {
+            log_dbg!(
+                "[(NSFileManager *){:?} moveItemAtPath:{:?} toPath:{:?} error:] failed: {:?}",
+                this,
+                path,
+                toPath,
+                err
+            );
+            if !error.is_null() {
+                let code = match err {
+                    FsError::DoesNotExist => NSFileReadNoSuchFileError,
+                    _ => 512, // NSFileWriteUnknownError
+                };
+                let domain = get_static_str(env, NSCocoaErrorDomain);
+                let ns_error: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
+                env.mem.write(error, ns_error);
             }
             false
         }
@@ -352,7 +464,12 @@ pub const CLASSES: ClassExports = objc_classes! {
   withIntermediateDirectories:(bool)with_intermediates
                    attributes:(id)attributes // NSDictionary*
                         error:(MutPtr<id>)error { // NSError**
-    assert_eq!(attributes, nil); // TODO
+    if attributes != nil {
+        log!(
+            "TODO: createDirectoryAtPath:withIntermediateDirectories:attributes:error: ignoring attributes {:?}",
+            attributes
+        );
+    }
 
     let path_str = ns_string::to_rust_string(env, path); // TODO: avoid copy
     let res = if with_intermediates {
@@ -366,7 +483,9 @@ pub const CLASSES: ClassExports = objc_classes! {
             true
         }
         Err(err) => {
-            assert!(error.is_null()); // TODO
+            if !error.is_null() {
+                env.mem.write(error, nil);
+            }
             log!(
                 "Warning: createDirectoryAtPath {} failed with {:?}, returning false",
                 path_str,
@@ -375,6 +494,91 @@ pub const CLASSES: ClassExports = objc_classes! {
             false
         }
     }
+}
+
+- (bool)createDirectoryAtURL:(id)url // NSURL *
+ withIntermediateDirectories:(bool)with_intermediates
+                  attributes:(id)attributes // NSDictionary *
+                       error:(MutPtr<id>)error { // NSError **
+    if url == nil {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return false;
+    }
+    let path: id = msg![env; url path];
+    msg![env; this createDirectoryAtPath:path
+             withIntermediateDirectories:with_intermediates
+                              attributes:attributes
+                                   error:error]
+}
+
+- (bool)removeItemAtURL:(id)url // NSURL *
+                  error:(MutPtr<id>)error { // NSError **
+    if url == nil {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return false;
+    }
+    let path: id = msg![env; url path];
+    msg![env; this removeItemAtPath:path error:error]
+}
+
+- (bool)moveItemAtURL:(id)src_url // NSURL *
+                toURL:(id)dst_url // NSURL *
+                error:(MutPtr<id>)error { // NSError **
+    if src_url == nil || dst_url == nil {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return false;
+    }
+    let src: id = msg![env; src_url path];
+    let dst: id = msg![env; dst_url path];
+    msg![env; this moveItemAtPath:src toPath:dst error:error]
+}
+
+- (bool)copyItemAtURL:(id)src_url // NSURL *
+                toURL:(id)dst_url // NSURL *
+                error:(MutPtr<id>)error { // NSError **
+    if src_url == nil || dst_url == nil {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return false;
+    }
+    let src: id = msg![env; src_url path];
+    let dst: id = msg![env; dst_url path];
+    msg![env; this copyItemAtPath:src toPath:dst error:error]
+}
+
+- (id)contentsOfDirectoryAtURL:(id)url // NSURL *
+    includingPropertiesForKeys:(id)_keys // NSArray *
+                       options:(NSUInteger)_mask
+                         error:(MutPtr<id>)error { // NSError **
+    if url == nil {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        return nil;
+    }
+    let dir_path: id = msg![env; url path];
+    let names: id = msg![env; this contentsOfDirectoryAtPath:dir_path error:error];
+    if names == nil {
+        return nil;
+    }
+    let count: NSUInteger = msg![env; names count];
+    let mut urls = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let name: id = msg![env; names objectAtIndex:i];
+        let full_path: id = msg![env; dir_path stringByAppendingPathComponent:name];
+        let item_url: id = msg_class![env; NSURL fileURLWithPath:full_path];
+        crate::objc::retain(env, item_url);
+        urls.push(item_url);
+    }
+    let array = ns_array::from_vec(env, urls);
+    autorelease(env, array)
 }
 
 - (id)enumeratorAtPath:(id)path { // NSString*
@@ -411,9 +615,34 @@ pub const CLASSES: ClassExports = objc_classes! {
                           error:(MutPtr<id>)error { // NSError**
     let contents: id = msg![env; this directoryContentsAtPath:path];
     if contents == nil && !error.is_null() {
-        todo!(); // TODO: create an NSError if requested
+        env.mem.write(error, nil);
     }
     contents
+}
+
+- (id)subpathsAtPath:(id)path { // NSString*
+    if path == nil {
+        return nil;
+    }
+    let path = ns_string::to_rust_string(env, path);
+    let Ok(paths) = env.fs.enumerate_recursive(GuestPath::new(&path)) else {
+        return nil;
+    };
+    let path_strings = paths
+        .into_iter()
+        .map(|name| ns_string::from_rust_string(env, name.as_str().to_string()))
+        .collect();
+    let res = ns_array::from_vec(env, path_strings);
+    autorelease(env, res)
+}
+
+- (id)subpathsOfDirectoryAtPath:(id)path
+                          error:(MutPtr<id>)error {
+    let subpaths: id = msg![env; this subpathsAtPath:path];
+    if subpaths == nil && !error.is_null() {
+        env.mem.write(error, nil);
+    }
+    subpaths
 }
 
 - (bool)isReadableFileAtPath:(id)path { // NSString*
@@ -520,8 +749,6 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)attributesOfItemAtPath:(id)path // NSString *
                        error:(MutPtr<id>)error { // NSError **
-    assert!(error.is_null()); // TODO
-
     // TODO: other attributes
     log_once!("Warning: NSFileManager attributesOfItemAtPath:error: returns only NSFileType, NSFileModificationDate and NSFileSize attributes!");
 
@@ -530,7 +757,42 @@ pub const CLASSES: ClassExports = objc_classes! {
     log_dbg!("[(NSFileManager *){:?} attributesOfItemAtPath:{} error:{:?}]", this, path, error);
     let guest_path = GuestPath::new(&path);
 
-    file_attributes_common(env, guest_path)
+    let attrs = file_attributes_common(env, guest_path);
+    if !error.is_null() {
+        if attrs == nil {
+            let domain = get_static_str(env, NSCocoaErrorDomain);
+            let ns_error: id = msg_class![env; NSError errorWithDomain:domain
+                                                                  code:NSFileReadNoSuchFileError
+                                                              userInfo:nil];
+            env.mem.write(error, ns_error);
+        } else {
+            env.mem.write(error, nil);
+        }
+    }
+    attrs
+}
+
+- (bool)setAttributes:(id)_attributes
+         ofItemAtPath:(id)path
+                error:(MutPtr<id>)error {
+    // Setting file attributes (e.g. NSFileProtectionKey) is not fully
+    // supported, so report success if the item exists.
+    let exists: bool = msg![env; this fileExistsAtPath:path];
+    if !exists {
+        if !error.is_null() {
+            let domain = get_static_str(env, NSCocoaErrorDomain);
+            let ns_error: id = msg_class![env; NSError errorWithDomain:domain
+                                                                  code:NSFileReadNoSuchFileError
+                                                              userInfo:nil];
+            env.mem.write(error, ns_error);
+        }
+        false
+    } else {
+        if !error.is_null() {
+            env.mem.write(error, nil);
+        }
+        true
+    }
 }
 
 - (id)attributesOfFileSystemForPath:(id)_path
@@ -578,6 +840,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+/// Recursively removes a file or directory (matching Cocoa's
+/// `-[NSFileManager removeItemAtPath:error:]`).
+fn remove_item_recursive(fs: &mut Fs, path: &GuestPath) -> Result<(), FsError> {
+    if fs.is_dir(path) {
+        let entries: Vec<String> = fs
+            .enumerate(path)
+            .map_err(|()| FsError::DoesNotExist)?
+            .map(String::from)
+            .collect();
+        for entry in entries {
+            let child = path.join(entry);
+            remove_item_recursive(fs, &child)?;
+        }
+    }
+    fs.remove(path)
+}
 
 /// Helper function for `fileAttributesAtPath:traverseLink:` and
 /// `attributesOfItemAtPath:error:`

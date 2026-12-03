@@ -32,6 +32,7 @@ struct NSKeyedArchiverHostObject {
     current_key: Option<Uid>,
     /// map of id => Uid
     already_archived: HashMap<id, Uid>,
+    unkeyed_counter: u32,
 }
 impl HostObject for NSKeyedArchiverHostObject {}
 
@@ -84,7 +85,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         destination: nil,
         encoded_data: nil,
         current_key: None,
-        already_archived
+        already_archived,
+        unkeyed_counter: 0,
     }), &mut env.mem)
 }
 
@@ -115,14 +117,38 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+- (bool)allowsKeyedCoding {
+    true
+}
+
+- (())encodeObject:(id)object { // NSCoding *
+    let idx = {
+        let host = env.objc.borrow_mut::<NSKeyedArchiverHostObject>(this);
+        let idx = host.unkeyed_counter;
+        host.unkeyed_counter += 1;
+        idx
+    };
+    encode_object_for_key(env, this, object, format!("${idx}"));
+}
+
 - (())encodeObject:(id)object // NSCoding *
             forKey:(id)key { // NSString *
     let key = normalize_key(env, key);
     encode_object_for_key(env, this, object, key);
 }
 
+- (())encodeConditionalObject:(id)object
+                       forKey:(id)key {
+    msg![env; this encodeObject:object forKey:key]
+}
+
 - (())encodeInt:(i32)val
          forKey:(id)key {
+    encode_primitive(env, this, key, Value::Integer(val.into()));
+}
+
+- (())encodeInt32:(i32)val
+           forKey:(id)key {
     encode_primitive(env, this, key, Value::Integer(val.into()));
 }
 
@@ -134,6 +160,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())encodeInteger:(i32)val
              forKey:(id)key {
     encode_primitive(env, this, key, Value::Integer(val.into()));
+}
+
+- (())encodeFloat:(f32)val
+           forKey:(id)key {
+    encode_primitive(env, this, key, Value::Real(val as f64));
 }
 
 - (())encodeDouble:(f64)val

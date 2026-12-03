@@ -270,27 +270,37 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
     let str_class = env.objc.get_known_class("NSString", &mut env.mem);
 
     if env.objc.class_is_subclass_of(class, dict_class) {
-        // only our internal implementation is supported
-        assert!(env.objc.get_class_name(class).starts_with("_Podroid_NS"));
-
         let mut dict = plist::dictionary::Dictionary::new();
-        let dict_host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(plist));
-        let mut key_vals = Vec::with_capacity(dict_host_obj.count as usize);
-        for collisions in dict_host_obj.map.values() {
-            for &(key, value) in collisions {
-                key_vals.push((key, value));
+        let key_vals: Vec<(id, id)> = if env.objc.get_class_name(class).starts_with("_Podroid_NS") {
+            let dict_host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(plist));
+            let mut pairs = Vec::with_capacity(dict_host_obj.count as usize);
+            for collisions in dict_host_obj.map.values() {
+                for &(key, value) in collisions {
+                    pairs.push((key, value));
+                }
             }
-        }
-        *env.objc.borrow_mut(plist) = dict_host_obj;
+            *env.objc.borrow_mut(plist) = dict_host_obj;
+            pairs
+        } else {
+            let enumerator: id = msg![env; plist keyEnumerator];
+            let mut pairs = Vec::new();
+            loop {
+                let key: id = msg![env; enumerator nextObject];
+                if key == nil {
+                    break;
+                }
+                let val: id = msg![env; plist objectForKey:key];
+                if val != nil {
+                    pairs.push((key, val));
+                }
+            }
+            pairs
+        };
         for (key, val) in key_vals {
             let key_class: Class = msg![env; key class];
 
             // only string keys are supported
             assert!(env.objc.class_is_subclass_of(key_class, str_class));
-            assert!(env
-                .objc
-                .get_class_name(key_class)
-                .starts_with("_Podroid_NS"));
 
             let key_string = ns_string::to_rust_string(env, key);
             let val_plist = serialize_plist(env, val);
@@ -298,16 +308,21 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
         }
         Value::Dictionary(dict)
     } else if env.objc.class_is_subclass_of(class, arr_class) {
-        // only our internal implementation is supported
-        assert!(env.objc.get_class_name(class).starts_with("_Podroid_NS"));
-
-        let arr_host_obj: ArrayHostObject = std::mem::take(env.objc.borrow_mut(plist));
-        let arr: Vec<Value> = arr_host_obj
-            .array
-            .iter()
-            .map(|&value| serialize_plist(env, value))
+        let items: Vec<id> = if env.objc.get_class_name(class).starts_with("_Podroid_NS") {
+            let arr_host_obj: ArrayHostObject = std::mem::take(env.objc.borrow_mut(plist));
+            let items = arr_host_obj.array.clone();
+            *env.objc.borrow_mut(plist) = arr_host_obj;
+            items
+        } else {
+            let count: NSUInteger = msg![env; plist count];
+            (0..count)
+                .map(|i| msg![env; plist objectAtIndex:i])
+                .collect()
+        };
+        let arr: Vec<Value> = items
+            .into_iter()
+            .map(|value| serialize_plist(env, value))
             .collect();
-        *env.objc.borrow_mut(plist) = arr_host_obj;
         Value::Array(arr)
     } else if env.objc.class_is_subclass_of(class, str_class) {
         // only our internal implementation is supported
@@ -324,9 +339,10 @@ fn serialize_plist(env: &mut Environment, plist: id) -> Value {
             NSNumberHostObject::Float(f) => Value::from(*f),
             NSNumberHostObject::Double(d) => Value::from(*d),
             NSNumberHostObject::LongLong(ll) => Value::from(*ll),
+            NSNumberHostObject::UnsignedLongLong(ull) => Value::from(*ull),
             NSNumberHostObject::Short(s) => Value::from(*s),
+            NSNumberHostObject::UnsignedShort(us) => Value::from(*us),
             NSNumberHostObject::Char(c) => Value::from(*c),
-            _ => todo!("num {:?}", num),
         }
     } else if class == env.objc.get_known_class("NSData", &mut env.mem) {
         let data = env.objc.borrow::<NSDataHostObject>(plist);

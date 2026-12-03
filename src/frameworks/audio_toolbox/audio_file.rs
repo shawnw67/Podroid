@@ -696,9 +696,9 @@ pub fn AudioFileOpenWithCallbacks(
     // offline-render mode, which can't work with PCM "packets" of one frame.
     // See `AudioFile::read_mp3_packets_from_vec` for why this isn't done for
     // every AudioFile.
-    let opened = match audio::AudioFile::read_mp3_packets_from_vec(data_vec.clone()) {
-        Some(file) => Ok(file),
-        None => audio::AudioFile::read_from_vec(data_vec),
+    let opened = match audio::AudioFile::read_mp3_packets_from_vec(data_vec) {
+        Ok(file) => Ok(file),
+        Err(data_vec) => audio::AudioFile::read_from_vec(data_vec),
     };
     let host_object = match opened {
         Ok(file) => AudioFileHostObject::Real(file),
@@ -1373,43 +1373,9 @@ pub fn AudioFileGetProperty(
         AudioFileHostObject::Real(audio_file) => {
             match in_property_id {
                 kAudioFilePropertyDataFormat => {
-                    let AudioDescription {
-                        sample_rate,
-                        format,
-                        bytes_per_packet,
-                        frames_per_packet,
-                        channels_per_frame,
-                        bits_per_channel,
-                    } = audio_file.audio_description();
-
-                    let desc: AudioStreamBasicDescription = match format {
-                        audio::AudioFormat::LinearPcm {
-                            is_float,
-                            is_little_endian,
-                        } => {
-                            let is_packed =
-                                (bits_per_channel * channels_per_frame * frames_per_packet)
-                                    == (bytes_per_packet * 8);
-
-                            let format_flags = (u32::from(is_float) * kAudioFormatFlagIsFloat)
-                                | (u32::from((!is_float) && matches!(bits_per_channel, 16 | 24))
-                                    * kAudioFormatFlagIsSignedInteger)
-                                | (u32::from(is_packed) * kAudioFormatFlagIsPacked)
-                                | (u32::from(!is_little_endian) * kAudioFormatFlagIsBigEndian);
-                            AudioStreamBasicDescription {
-                                sample_rate,
-                                format_id: kAudioFormatLinearPCM,
-                                format_flags,
-                                bytes_per_packet,
-                                frames_per_packet,
-                                bytes_per_frame: bytes_per_packet / frames_per_packet,
-                                channels_per_frame,
-                                bits_per_channel,
-                                _reserved: 0,
-                            }
-                        }
-                    };
-
+                    let desc = AudioStreamBasicDescription::from_audio_description(
+                        audio_file.audio_description(),
+                    );
                     env.mem.write(out_property_data.cast(), desc);
                 }
                 kAudioFilePropertyAudioDataByteCount => env
