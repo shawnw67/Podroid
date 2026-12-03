@@ -264,6 +264,33 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 - 备注：启动前约 30 秒是黑屏（此期间在跑广告 SDK/存档检查），标题画面随后出现，
   不是崩溃。
 
+### 2026-12-03 PVRTC-001（MHP2G 遇到大型怪物时卡一下）
+
+- 反馈（OnePlus PKG110 / Android 15 / Adreno 750，Podroid v1.3.2）：
+  怪物猎人 P2G 首次遇到大型怪物 boss 时卡顿一下，随后恢复正常。
+- 分析：MHP2G 的怪物纹理是 PVRTC（启动日志里第一张就是
+  `glCompressedTexImage2D(2048x2048, 0x8c02)`，即
+  `COMPRESSED_RGBA_PVRTC_4BPPV1_IMG`）。Adreno 和 Mali 都不广播
+  `GL_IMG_texture_compression_pvrtc`，所以每张纹理都要在 CPU 上软解成
+  RGBA 再上传：2048x2048 解出来是 16 MiB。解码走单线程 PVRTDecompress，
+  macOS 单核实测 55–58 ms/张，手机上只会更慢，几张贴图叠起来就是肉眼可见
+  的停顿；解完缓存进 GPU 后不再重复，所以"卡一下又正常"。
+- 修复：给 PVRTDecompress 加并行入口 `PomeHLE_decompress_pvrtc_mt`，按
+  word 行切分。每次 (wordY, wordX) 迭代只写四个 word 各自的一个象限，
+  任意两次迭代不写同一个像素，所以切分无 race。Rust 侧
+  `decode_pvrtc_with_alpha` 默认用 min(4, 核数) 个线程；小于 64x64 的
+  纹理仍走单线程，`POMEHLE_PVRTC_SINGLE_THREAD=1` 可关掉并行。
+- 正确性：多线程与单线程输出逐字节一致（新增单测
+  `pvrtc_parallel_decode_matches_single_thread`，另用 C++ 侧对照测过
+  2048x2048/1024x512/256x8/8x256 等尺寸，4bpp 与 2bpp 都测）。
+- 真机（SUP-AL90a，Mali）：2048x2048 4bpp 解码 25–27 ms（4 线程），
+  上传 6–9.5 ms，合计约 32–36 ms/张；单线程同机推算约 90 ms。
+  纹理画面正常，无花屏。macOS 上 58 ms → 16 ms（3.5x）。
+- 新增诊断日志：解码或上传耗时 >=25 ms 时打印尺寸、线程数、解码/上传
+  各自耗时，方便把"卡一下"的反馈直接归因到解码还是上传。
+- 仍可能残留的一次性开销：首次执行怪物 AI/动画代码时的 dynarmic JIT
+  编译。若并行解码后仍有轻微停顿，需要单独加 JIT 编译诊断来区分。
+
 ### 待验证
 
 - 真机试听 MC4 音频是否还断续（机制上余量已从 ~20ms 提到 ~116ms）。

@@ -370,6 +370,19 @@ pub fn gamma_decode_u8(v: u8) -> f32 {
 /// keep the decoder's stray sub-255 alpha and, when the app has GL_BLEND
 /// enabled with GL_SRC_ALPHA, blend away to nothing — producing a black
 /// screen while audio and input keep working.
+/// How many threads to use for a PVRTC decode. Capped at 4: the emulator's CPU
+/// JIT threads are usually busy at the same time, and the decode is memory
+/// bandwidth bound long before it runs out of cores.
+fn pvrtc_decode_threads() -> u32 {
+    if crate::env_flag_cached!("POMEHLE_PVRTC_SINGLE_THREAD") {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(4) as u32
+}
+
 pub fn decode_pvrtc(pvrtc_data: &[u8], is_2bit: bool, width: u32, height: u32) -> Vec<u32> {
     decode_pvrtc_with_alpha(pvrtc_data, is_2bit, width, height, false)
 }
@@ -393,19 +406,49 @@ pub fn decode_pvrtc_with_alpha(
 
     let rgba8_word_count = width as usize * height as usize;
     let mut rgba8_data = Vec::with_capacity(rgba8_word_count);
+    // Decoding a big atlas on one core takes tens of milliseconds and happens
+    // on the frame thread while the game is streaming in a new model, so
+    // spread it over a few cores. The decoder splits by row-of-words and the
+    // result is bit-identical to the single-threaded path.
+    let threads = pvrtc_decode_threads();
+    let started = std::time::Instant::now();
     unsafe {
-        let consumed_size = PomeHLE_decompress_pvrtc(
-            pvrtc_data.as_ptr() as *const _,
-            is_2bit,
-            width,
-            height,
-            // The interface says `uint8_t *` but the source seems to work with
-            // 32-bit words, so using Vec<u32> seems more appropriate.
-            rgba8_data.as_mut_ptr() as *mut u8,
-        );
+        let consumed_size = if threads > 1 {
+            PomeHLE_decompress_pvrtc_mt(
+                pvrtc_data.as_ptr() as *const _,
+                is_2bit,
+                width,
+                height,
+                // The interface says `uint8_t *` but the source works with
+                // 32-bit words, so using Vec<u32> seems more appropriate.
+                rgba8_data.as_mut_ptr() as *mut u8,
+                threads,
+            )
+        } else {
+            PomeHLE_decompress_pvrtc(
+                pvrtc_data.as_ptr() as *const _,
+                is_2bit,
+                width,
+                height,
+                rgba8_data.as_mut_ptr() as *mut u8,
+            )
+        };
         assert_eq!(consumed_size as usize, expected_size);
         rgba8_data.set_len(rgba8_word_count);
     };
+
+    let elapsed = started.elapsed();
+    if elapsed.as_millis() >= 25 {
+        log!(
+            "PVRTC decode {}x{} {}bpp took {:.1} ms ({} threads); this is a \
+             one-off cost when a game first loads the texture",
+            width,
+            height,
+            if is_2bit { 2 } else { 4 },
+            elapsed.as_secs_f64() * 1000.0,
+            threads,
+        );
+    }
 
     if is_opaque {
         // Force alpha to fully opaque (the high byte of each little-endian
@@ -417,4 +460,64 @@ pub fn decode_pvrtc_with_alpha(
     }
 
     rgba8_data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Deterministic pseudo-random compressed data, so the test does not need
+    /// a fixture file.
+    fn fake_pvrtc(width: u32, height: u32, is_2bit: bool) -> Vec<u8> {
+        let bpp = if is_2bit { 2 } else { 4 };
+        let size =
+            (width.max(if is_2bit { 16 } else { 8 }) as usize * height.max(8) as usize * bpp)
+                .div_ceil(8);
+        let mut state: u32 = 0x1234_5678;
+        (0..size)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 16) as u8
+            })
+            .collect()
+    }
+
+    /// The multi-threaded decoder splits by row-of-words. Every quadrant of
+    /// every word is written by exactly one iteration, so the result must be
+    /// bit-identical to the single-threaded path; a mismatch would mean a
+    /// race or an off-by-one in the split.
+    #[test]
+    fn pvrtc_parallel_decode_matches_single_thread() {
+        for &(width, height, is_2bit) in &[
+            (256u32, 256u32, false),
+            (512, 128, false),
+            (256, 256, true),
+            (128, 64, false),
+        ] {
+            let data = fake_pvrtc(width, height, is_2bit);
+            let mut single = vec![0u8; width as usize * height as usize * 4];
+            let mut parallel = vec![0u8; width as usize * height as usize * 4];
+            unsafe {
+                PomeHLE_decompress_pvrtc(
+                    data.as_ptr() as *const _,
+                    is_2bit,
+                    width,
+                    height,
+                    single.as_mut_ptr(),
+                );
+                PomeHLE_decompress_pvrtc_mt(
+                    data.as_ptr() as *const _,
+                    is_2bit,
+                    width,
+                    height,
+                    parallel.as_mut_ptr(),
+                    4,
+                );
+            }
+            assert_eq!(
+                single, parallel,
+                "parallel decode differs at {width}x{height}, 2bpp={is_2bit}"
+            );
+        }
+    }
 }

@@ -22,4 +22,16 @@ extern "C" {
         height: u32,
         rgba_data: *mut u8,
     ) -> u32;
+
+    /// Same as [PomeHLE_decompress_pvrtc], but spreads the decode over up to
+    /// `max_threads` threads. Falls back to a single thread for small or
+    /// undersized textures. The output is bit-identical either way.
+    pub fn PomeHLE_decompress_pvrtc_mt(
+        pvrtc_data: *const c_void,
+        is_2bit: bool,
+        width: u32,
+        height: u32,
+        rgba_data: *mut u8,
+        max_threads: u32,
+    ) -> u32;
 }

@@ -325,8 +325,11 @@ pub fn try_decode_pvrtc(
 
     let upload_format = gles11::RGBA;
 
+    let decode_started = std::time::Instant::now();
     let pixels =
         crate::image::decode_pvrtc_with_alpha(pvrtc_data, is_2bit, width_u, height_u, is_opaque);
+    let decode_secs = decode_started.elapsed().as_secs_f64();
+    let upload_started = std::time::Instant::now();
     unsafe {
         gles.TexImage2D(
             target,
@@ -340,6 +343,20 @@ pub fn try_decode_pvrtc(
             pixels.as_ptr() as *const _,
         )
     };
+    let upload_secs = upload_started.elapsed().as_secs_f64();
+    // A 2048x2048 atlas becomes 16 MiB of RGBA, so the upload itself is not
+    // free either. Log the split when the whole thing is slow enough to be
+    // felt as a hitch, so a stutter report can be traced to decode vs upload.
+    if decode_secs + upload_secs >= 0.025 {
+        log!(
+            "PVRTC upload {}x{}: decode {:.1} ms, upload {:.1} ms ({:.1} MiB RGBA)",
+            width,
+            height,
+            decode_secs * 1000.0,
+            upload_secs * 1000.0,
+            (pixels.len() * 4) as f64 / (1024.0 * 1024.0),
+        );
+    }
     true
 }
 
