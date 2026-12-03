@@ -21,6 +21,7 @@ const NSLocaleCountryCode: &str = "NSLocaleCountryCode";
 const NSLocaleLanguageCode: &str = "NSLocaleLanguageCode";
 const NSLocaleVariantCode: &str = "NSLocaleVariantCode";
 const NSLocaleIdentifier: &str = "NSLocaleIdentifier";
+const NSLocaleCurrencyCode: &str = "currency";
 
 pub const CONSTANTS: ConstantExports = &[
     (
@@ -39,7 +40,10 @@ pub const CONSTANTS: ConstantExports = &[
         "_NSLocaleIdentifier",
         HostConstant::NSString(NSLocaleIdentifier),
     ),
-    ("_NSLocaleCurrencyCode", HostConstant::NSString("currency")),
+    (
+        "_NSLocaleCurrencyCode",
+        HostConstant::NSString(NSLocaleCurrencyCode),
+    ),
     (
         "_NSLocaleCurrencySymbol",
         HostConstant::NSString("kCFLocaleCurrencySymbolKey"),
@@ -113,6 +117,18 @@ pub(crate) fn lproj_names_for_language(code: &str) -> Vec<String> {
     names.into_iter().map(|n| format!("{n}.lproj")).collect()
 }
 
+/// The verified Red Alert iPhone build reads `zh-Hans` from `AppleLanguages`.
+/// Its Chinese game text lives in `data.vfs` outside the `.lproj` directories.
+fn red_alert_has_simplified_chinese(env: &Environment) -> bool {
+    if env.bundle.bundle_identifier() != "com.ea.candcra.row"
+        || env.bundle.bundle_version() != "1.7.0"
+    {
+        return false;
+    }
+    let archive = env.bundle.bundle_path().join("data.vfs");
+    env.fs.is_file(&archive) && env.fs.size(&archive) == Ok(103_553_477)
+}
+
 /// Keep only the system languages the app is localized for, as most apps
 /// just use the first preferred language and don't handle unsupported ones
 /// well. If the app is localized but supports none of them, report English.
@@ -131,9 +147,14 @@ fn filter_supported_languages(env: &Environment, languages: Vec<String>) -> Vec<
     let supported: Vec<String> = languages
         .iter()
         .filter(|code| {
-            lproj_names_for_language(code)
+            if lproj_names_for_language(code)
                 .iter()
                 .any(|name| env.fs.is_dir(&bundle_path.join(name)))
+            {
+                return true;
+            }
+
+            code.as_str() == "zh-Hans" && red_alert_has_simplified_chinese(env)
         })
         .cloned()
         .collect();
@@ -158,6 +179,110 @@ fn get_preferred_countries(env: &mut Environment) -> Vec<String> {
         log!("The app requested your current locale. {:?} will be reported based on your system region settings.", countries);
         countries
     }
+}
+
+/// Display names for the language codes an app is likely to ask about. The
+/// names are written in their own language, like iOS does when the locale is
+/// the locale being described.
+fn language_display_name(code: &str) -> Option<&'static str> {
+    let base = code
+        .split(['-', '_'])
+        .next()
+        .unwrap_or(code)
+        .to_ascii_lowercase();
+    Some(match base.as_str() {
+        "en" => "English",
+        "zh" => "中文",
+        "fr" => "Français",
+        "de" => "Deutsch",
+        "es" => "Español",
+        "it" => "Italiano",
+        "ja" => "日本語",
+        "ko" => "한국어",
+        "ru" => "Русский",
+        "pt" => "Português",
+        "ar" => "العربية",
+        "nl" => "Nederlands",
+        "sv" => "Svenska",
+        "pl" => "Polski",
+        "tr" => "Türkçe",
+        "da" => "Dansk",
+        "fi" => "Suomi",
+        "no" | "nb" => "Norsk",
+        "cs" => "Čeština",
+        "el" => "Ελληνικά",
+        "he" => "עברית",
+        "hi" => "हिन्दी",
+        "hu" => "Magyar",
+        "id" => "Bahasa Indonesia",
+        "ms" => "Bahasa Melayu",
+        "ro" => "Română",
+        "sk" => "Slovenčina",
+        "th" => "ไทย",
+        "uk" => "Українська",
+        "vi" => "Tiếng Việt",
+        _ => return None,
+    })
+}
+
+fn country_display_name(code: &str) -> Option<&'static str> {
+    Some(match code.to_ascii_uppercase().as_str() {
+        "US" => "United States",
+        "GB" => "United Kingdom",
+        "FR" => "France",
+        "DE" => "Germany",
+        "IT" => "Italy",
+        "ES" => "Spain",
+        "PT" => "Portugal",
+        "BR" => "Brazil",
+        "RU" => "Russia",
+        "JP" => "Japan",
+        "KR" => "South Korea",
+        "CN" => "China",
+        "TW" => "Taiwan",
+        "HK" => "Hong Kong",
+        "AU" => "Australia",
+        "CA" => "Canada",
+        "NL" => "Netherlands",
+        "SE" => "Sweden",
+        "PL" => "Poland",
+        "TR" => "Turkey",
+        "SA" => "Saudi Arabia",
+        "IN" => "India",
+        "MX" => "Mexico",
+        "CH" => "Switzerland",
+        _ => return None,
+    })
+}
+
+fn currency_display_name(code: &str) -> Option<&'static str> {
+    Some(match code.to_ascii_uppercase().as_str() {
+        "USD" => "US Dollar",
+        "EUR" => "Euro",
+        "GBP" => "British Pound",
+        "JPY" => "Japanese Yen",
+        "CNY" => "Chinese Yuan",
+        "KRW" => "South Korean Won",
+        "RUB" => "Russian Ruble",
+        "AUD" => "Australian Dollar",
+        "CAD" => "Canadian Dollar",
+        "CHF" => "Swiss Franc",
+        "BRL" => "Brazilian Real",
+        _ => return None,
+    })
+}
+
+/// "en_US" becomes "English (United States)".
+fn identifier_display_name(identifier: &str) -> Option<String> {
+    let mut parts = identifier.split(['-', '_']);
+    let language = language_display_name(parts.next()?)?;
+    let country = parts
+        .find(|part| part.len() == 2)
+        .and_then(country_display_name);
+    Some(match country {
+        Some(country) => format!("{language} ({country})"),
+        None => language.to_string(),
+    })
 }
 
 struct NSLocaleHostObject {
@@ -384,6 +509,47 @@ pub const CLASSES: ClassExports = objc_classes! {
         other => {
             log_dbg!("TODO: [(NSLocale *){:?} objectForKey:{:?}] -> nil", this, other);
             nil
+        }
+    }
+}
+
+- (id)displayNameForKey:(id)key value:(id)value {
+    if key == nil || value == nil {
+        return nil;
+    }
+    // The documented values are all strings, but be forgiving about apps
+    // passing something else.
+    let ns_string_class = env.objc.get_known_class("NSString", &mut env.mem);
+    if !msg![env; value isKindOfClass:ns_string_class] {
+        log_dbg!("TODO: [(NSLocale *){:?} displayNameForKey:{:?} value:{:?}] -> nil", this, key, value);
+        return nil;
+    }
+    let key_str = ns_string::to_rust_string(env, key);
+    let value_str = ns_string::to_rust_string(env, value);
+    let name = match &*key_str {
+        NSLocaleLanguageCode | kCFLocaleLanguageCode => {
+            language_display_name(&value_str).map(str::to_string)
+        },
+        NSLocaleCountryCode | kCFLocaleCountryCode => {
+            country_display_name(&value_str).map(str::to_string)
+        },
+        NSLocaleIdentifier | kCFLocaleIdentifier => identifier_display_name(&value_str),
+        NSLocaleCurrencyCode | "kCFLocaleCurrencyCodeKey" => {
+            currency_display_name(&value_str).map(str::to_string)
+        },
+        other => {
+            log_dbg!("TODO: [(NSLocale *){:?} displayNameForKey:{:?} value:{:?}] -> value", this, other, value_str);
+            return value;
+        }
+    };
+    match name {
+        Some(name) => {
+            let res = ns_string::from_rust_string(env, name);
+            autorelease(env, res)
+        },
+        None => {
+            log_dbg!("TODO: [(NSLocale *){:?} displayNameForKey:{:?} value:{:?}] -> value", this, key_str, value_str);
+            value
         }
     }
 }

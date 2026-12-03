@@ -216,6 +216,10 @@ touchHLE 自身源码采用 **Mozilla Public License 2.0**；由于依赖的许�
 
 <a href="https://github.com/Dearly-Not-Beloved" title="Dearly-Not-Beloved"><img src="https://github.com/Dearly-Not-Beloved.png?size=96" width="48" height="48" alt="Dearly-Not-Beloved"></a>
 
+**问题反馈与测试**
+
+Robert Junn Robillos（Inotia 2 兼容性反馈）
+
 **AI 协作**（Anthropic Claude，参与了本分支的部分改动）
 
 <a href="https://github.com/claude" title="Claude (AI)"><img src="https://github.com/claude.png?size=96" width="48" height="48" alt="Claude"></a>

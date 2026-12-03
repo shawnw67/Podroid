@@ -106,17 +106,19 @@ enum StringHostObject {
 }
 impl HostObject for StringHostObject {}
 impl StringHostObject {
-    fn decode(bytes: Cow<[u8]>, encoding: NSStringEncoding) -> StringHostObject {
+    fn decode(bytes: Cow<[u8]>, encoding: NSStringEncoding) -> Option<StringHostObject> {
         if bytes.is_empty() {
-            return StringHostObject::Utf8(Cow::Borrowed(""));
+            return Some(StringHostObject::Utf8(Cow::Borrowed("")));
         }
 
         // TODO: error handling
 
-        match encoding {
+        Some(match encoding {
             NSASCIIStringEncoding => {
-                assert!(bytes.iter().all(|byte| byte.is_ascii()));
-                // Safety: guaranteed by above assertion
+                if !bytes.iter().all(|byte| byte.is_ascii()) {
+                    return None;
+                }
+                // Safety: guaranteed by above check
                 let string = unsafe { String::from_utf8_unchecked(bytes.into_owned()) };
                 StringHostObject::Utf8(Cow::Owned(string))
             }
@@ -129,19 +131,23 @@ impl StringHostObject {
                 StringHostObject::Utf8(Cow::Owned(string))
             }
             NSUTF8StringEncoding => {
-                let string = String::from_utf8(bytes.into_owned()).unwrap();
+                let string = String::from_utf8(bytes.into_owned()).ok()?;
                 StringHostObject::Utf8(Cow::Owned(string))
             }
             NSWindowsCP1252StringEncoding => {
                 let (cow, encoding_used, had_errors) = WINDOWS_1252.decode(&bytes);
                 assert_eq!(encoding_used, WINDOWS_1252);
-                assert!(!had_errors);
+                if had_errors {
+                    return None;
+                }
                 StringHostObject::Utf8(Cow::Owned(cow.into_owned()))
             }
             NSShiftJISStringEncoding => {
                 let (cow, encoding_used, had_errors) = SHIFT_JIS.decode(&bytes);
                 assert_eq!(encoding_used, SHIFT_JIS);
-                assert!(!had_errors);
+                if had_errors {
+                    return None;
+                }
                 log_dbg!("ShiftJIS decoded {:?}", cow);
                 StringHostObject::Utf8(Cow::Owned(cow.to_string()))
             }
@@ -200,7 +206,7 @@ impl StringHostObject {
                 })
             }
             _ => panic!("Unimplemented encoding: {encoding:#x}"),
-        }
+        })
     }
     fn to_utf8(&self) -> Result<Cow<'static, str>, FromUtf16Error> {
         match self {
@@ -1378,15 +1384,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     // TODO: write extended attributes about text encoding
     let success: bool = msg![env; data writeToFile:path atomically:use_aux_file];
-    if !error.is_null() {
-        if success {
-            env.mem.write(error, nil);
-        } else {
-            let domain = get_static_str(env, "NSCocoaErrorDomain");
-            let code: NSInteger = 512; // NSFileWriteUnknownError
-            let ns_error: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
-            env.mem.write(error, ns_error);
-        }
+    // Per Cocoa's NSError** contract, only write to `*error` on failure.
+    if !success && !error.is_null() {
+        let domain = get_static_str(env, "NSCocoaErrorDomain");
+        let code: NSInteger = 512; // NSFileWriteUnknownError
+        let ns_error: id = msg_class![env; NSError errorWithDomain:domain code:code userInfo:nil];
+        env.mem.write(error, ns_error);
     }
     success
 }
@@ -1601,7 +1604,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     } else {
         env.mem.bytes_at(bytes, len)
     };
-    let host_object = StringHostObject::decode(Cow::Borrowed(slice), encoding);
+    let host_object = match StringHostObject::decode(Cow::Borrowed(slice), encoding) {
+        Some(host_object) => host_object,
+        None => {
+            log!(
+                "Warning: initWithBytes:length:encoding: could not decode bytes as encoding {encoding:#x}"
+            );
+            release(env, this);
+            return nil;
+        }
+    };
 
     *env.objc.borrow_mut(this) = host_object;
 
@@ -1629,6 +1641,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithString:(id)string { // NSString *
+    if string == nil {
+        log!("Warning: -[NSString initWithString:nil], returning nil");
+        release(env, this);
+        return nil;
+    }
     // TODO: optimize for more common cases (or maybe just call copy?)
     let mut code_units = Vec::new();
     for_each_code_unit(env, string, |_, c| code_units.push(c));
@@ -1655,7 +1672,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         msg_class![env; NSString defaultCStringEncoding]
     };
 
-    let host_object = StringHostObject::decode(Cow::Owned(bytes), encoding);
+    let host_object = match StringHostObject::decode(Cow::Owned(bytes), encoding) {
+        Some(host_object) => host_object,
+        None => {
+            log!(
+                "Warning: initWithContentsOfFile: could not decode file as encoding {encoding:#x}"
+            );
+            release(env, this);
+            return nil;
+        }
+    };
     *env.objc.borrow_mut(this) = host_object;
     this
 }
@@ -1671,8 +1697,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         return nil;
     };
 
-    // TODO: error handling for encoding
-    let host_object = StringHostObject::decode(Cow::Owned(bytes), encoding);
+    let host_object = match StringHostObject::decode(Cow::Owned(bytes), encoding) {
+        Some(host_object) => host_object,
+        None => {
+            log!(
+                "Warning: initWithContentsOfFile:encoding:error: could not decode file as encoding {encoding:#x}"
+            );
+            release(env, this);
+            return nil;
+        }
+    };
     *env.objc.borrow_mut(this) = host_object;
     this
 }
@@ -1863,7 +1897,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     } else {
         env.mem.bytes_at(bytes, len)
     };
-    let host_object = StringHostObject::decode(Cow::Borrowed(slice), encoding);
+    let host_object = match StringHostObject::decode(Cow::Borrowed(slice), encoding) {
+        Some(host_object) => host_object,
+        None => {
+            log!(
+                "Warning: initWithBytes:length:encoding: could not decode bytes as encoding {encoding:#x}"
+            );
+            release(env, this);
+            return nil;
+        }
+    };
 
     *env.objc.borrow_mut(this) = host_object;
 

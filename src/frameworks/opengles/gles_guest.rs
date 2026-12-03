@@ -4912,6 +4912,23 @@ fn glCompileShader(env: &mut Environment, shader: GLuint) {
             let s = std::str::from_utf8(std::slice::from_raw_parts(buf.as_ptr(), len as usize))
                 .unwrap_or("?");
             log!("Shader {} compile failed: {}", shader, s);
+            // Dump the (already patched) source with line numbers so the
+            // failing line in the driver's message can be matched up.
+            let mut src_len: GLint = 0;
+            gles.GetShaderiv(
+                shader,
+                0x8B88, /* GL_SHADER_SOURCE_LENGTH */
+                &mut src_len,
+            );
+            if src_len > 0 {
+                let mut src = vec![0u8; src_len as usize + 1];
+                let mut written: GLsizei = 0;
+                gles.GetShaderSource(shader, src_len, &mut written, src.as_mut_ptr() as *mut _);
+                let text = std::str::from_utf8(&src[..written as usize]).unwrap_or("?");
+                for (i, line) in text.lines().enumerate() {
+                    log!("Shader {} src {:>3}: {}", shader, i + 1, line);
+                }
+            }
         }
     });
 }

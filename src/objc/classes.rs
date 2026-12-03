@@ -20,7 +20,7 @@ use crate::mem::MutVoidPtr;
 use crate::mem::{guest_size_of, ConstPtr, ConstVoidPtr, GuestUSize, Mem, MutPtr, Ptr, SafeRead};
 use crate::Environment;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Generic pointer to an Objective-C class or metaclass.
 ///
@@ -710,8 +710,17 @@ impl ObjC {
 
         assert!(list.size % 4 == 0);
         let base: ConstPtr<Class> = Ptr::from_bits(list.addr);
+        // The list can contain repeated pointers to the same class descriptor.
+        let mut seen_classes = HashSet::new();
         for i in 0..(list.size / 4) {
             let class = mem.read(base + i);
+            if !seen_classes.insert(class) {
+                log_dbg!(
+                    "Skipping duplicate class descriptor {:?} in __objc_classlist",
+                    class
+                );
+                continue;
+            }
             let metaclass = Self::read_isa(class, mem);
 
             let name = if let Some(fakes) = substitute_classes(mem, class, metaclass) {
@@ -1191,14 +1200,18 @@ pub(super) fn class_replaceMethod(
     // TODO: use `method_setImplementation` once implemented
     // Note: encoding types are ignored
     let existing = methods.insert(name, imp).unwrap();
-    assert!(matches!(existing, IMP::Guest(_))); // TODO
+    // Host IMPs have no guest address, so return a callable stub instead.
+    let ptr = imp_to_guest_ptr(env, cls, name, existing);
+    let existing_guest = IMP::Guest(crate::abi::GuestFunction::from_addr_with_thumb_bit(
+        ptr.to_bits(),
+    ));
     log_dbg!(
         "class_replaceMethod: existing {:?} replaced with {:?} for method {}",
-        existing,
+        existing_guest,
         imp,
         name.as_str(&env.mem)
     );
-    existing
+    existing_guest
 }
 
 pub(super) fn class_getMethodImplementation(env: &mut Environment, cls: Class, name: SEL) -> IMP {
@@ -1207,15 +1220,19 @@ pub(super) fn class_getMethodImplementation(env: &mut Environment, cls: Class, n
     }
     let mut class = cls;
     loop {
-        let &ClassHostObject {
-            superclass: next,
-            ref methods,
-            ..
-        } = env.objc.borrow(class);
-        if methods.contains_key(&name) {
-            let method = *methods.get(&name).unwrap();
-            assert!(matches!(method, IMP::Guest(_))); // TODO
-            return method;
+        let (next, method) = {
+            let &ClassHostObject {
+                superclass: next,
+                ref methods,
+                ..
+            } = env.objc.borrow(class);
+            (next, methods.get(&name).copied())
+        };
+        if let Some(method) = method {
+            let ptr = imp_to_guest_ptr(env, class, name, method);
+            return IMP::Guest(crate::abi::GuestFunction::from_addr_with_thumb_bit(
+                ptr.to_bits(),
+            ));
         } else if next == nil {
             // TODO: currently this returns NULL for unimplemented host methods
             return IMP::guest_null();
@@ -2357,6 +2374,116 @@ pub fn objc_retain(env: &mut crate::Environment, obj: id) -> id {
         crate::objc::retain(env, obj);
     }
     obj
+}
+
+#[cfg(test)]
+mod class_list_dedup_tests {
+    use super::*;
+    use crate::mach_o::{MachO, Section, SectionType};
+
+    /// Build a minimal synthetic class/metaclass pair with `name` and no
+    /// methods, ivars or properties, returning the class pointer.
+    fn synthetic_class(mem: &mut Mem, name: &[u8]) -> Class {
+        let name: ConstPtr<u8> = mem.alloc_and_write_cstr(name).cast_const();
+        let size = guest_size_of::<objc_object>();
+        let make_rw = |mem: &mut Mem| {
+            mem.alloc_and_write(class_rw_t {
+                _flags: 0,
+                instance_start: size,
+                instance_size: size,
+                _reserved: 0,
+                name,
+                base_methods: Ptr::null(),
+                _base_protocols: Ptr::null(),
+                ivars: Ptr::null(),
+                _weak_ivar_layout: 0,
+                _base_properties: Ptr::null(),
+            })
+        };
+        let class_rw = make_rw(mem);
+        let metaclass_rw = make_rw(mem);
+        let metaclass: Class = mem
+            .alloc_and_write(class_t {
+                isa: nil,
+                superclass: nil,
+                _cache: Ptr::null(),
+                _vtable: Ptr::null(),
+                data: metaclass_rw.cast_const(),
+            })
+            .cast();
+        mem.alloc_and_write(class_t {
+            isa: metaclass,
+            superclass: nil,
+            _cache: Ptr::null(),
+            _vtable: Ptr::null(),
+            data: class_rw.cast_const(),
+        })
+        .cast()
+    }
+
+    /// Build a `MachO` whose `__objc_classlist` is the given pointer list.
+    fn synthetic_bin(mem: &mut Mem, classes: &[Class]) -> MachO {
+        let list: MutPtr<Class> = mem.alloc((classes.len() * 4) as u32).cast();
+        for (i, &class) in classes.iter().enumerate() {
+            mem.write(list + i as u32, class);
+        }
+        MachO {
+            name: "duplicate-classlist-test".into(),
+            dynamic_libraries: Vec::new(),
+            sections: vec![Section {
+                name: "__objc_classlist".into(),
+                addr: list.to_bits(),
+                size: (classes.len() * 4) as u32,
+                type_: SectionType::Normal,
+                dyld_indirect_symbol_info: None,
+            }],
+            exported_symbols: HashMap::new(),
+            external_symbols: HashMap::new(),
+            external_relocations: Vec::new(),
+            entry_point_pc: None,
+            entry_point_is_main: false,
+            last_segment_end: 0,
+            text_base: 0,
+        }
+    }
+
+    #[test]
+    fn exact_duplicate_class_descriptors_are_registered_once() {
+        let mut mem = Mem::new();
+        let ns_object = synthetic_class(&mut mem, b"NSObject");
+        let duplicate = synthetic_class(&mut mem, b"SharedClass");
+        let bin = synthetic_bin(&mut mem, &[ns_object, duplicate, duplicate]);
+
+        let mut objc = ObjC::new();
+        // The duplicate must be skipped before `register_static_object` sees
+        // the same class or metaclass pointer a second time.
+        objc.register_bin_classes(&bin, &mut mem);
+
+        assert_eq!(objc.classes.len(), 2);
+        assert_eq!(objc.classes.get("SharedClass"), Some(&duplicate));
+        assert!(objc.get_host_object(duplicate).is_some());
+        let metaclass = ObjC::read_isa(duplicate, &mem);
+        assert!(objc.get_host_object(metaclass).is_some());
+    }
+
+    #[test]
+    fn distinct_descriptors_sharing_a_name_are_not_deduplicated() {
+        let mut mem = Mem::new();
+        let ns_object = synthetic_class(&mut mem, b"NSObject");
+        let first = synthetic_class(&mut mem, b"SameName");
+        let second = synthetic_class(&mut mem, b"SameName");
+        assert_ne!(first, second);
+        let bin = synthetic_bin(&mut mem, &[ns_object, first, second]);
+
+        let mut objc = ObjC::new();
+        objc.register_bin_classes(&bin, &mut mem);
+
+        // Deduplication is by pointer identity only: both distinct
+        // definitions are still registered with their own host objects.
+        assert!(objc.get_host_object(first).is_some());
+        assert!(objc.get_host_object(second).is_some());
+        assert_eq!(objc.classes.len(), 2);
+    }
 }
 
 pub fn objc_retainAutorelease(env: &mut crate::Environment, obj: id) -> id {

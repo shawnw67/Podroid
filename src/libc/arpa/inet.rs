@@ -6,12 +6,12 @@
 //! `arpa/inet.h` (Internet address manipulation routines)
 
 use crate::libc::netdb::socklen_t;
-use crate::libc::sys::socket::AF_INET;
+use crate::libc::sys::socket::{AF_INET, AF_INET6};
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestUSize, MutPtr, MutVoidPtr, SafeRead};
 use crate::{export_c_func, Environment};
 
 use crate::dyld::FunctionExports;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 #[allow(non_camel_case_types)]
 type in_addr_t = u32;
@@ -54,16 +54,56 @@ fn inet_ntop(
 }
 
 fn inet_pton(env: &mut Environment, af: i32, src: ConstPtr<u8>, dst: MutVoidPtr) -> i32 {
-    assert_eq!(af, AF_INET);
-    let str = env.mem.cstr_at_utf8(src.cast()).unwrap();
-    log_dbg!("inet_pton '{}'", str);
-    let address: Ipv4Addr = str.parse().unwrap();
-    let addr = in_addr {
-        s_addr: u32::from_le_bytes(address.octets()),
+    // POSIX: return 1 on success, 0 if the string is not a valid address in
+    // the requested family, and -1 with errno set for an unsupported family.
+    let str = match env.mem.cstr_at_utf8(src.cast()) {
+        Ok(str) => str.to_owned(),
+        Err(_) => {
+            log!("inet_pton: address string is not valid UTF-8, returning 0");
+            return 0;
+        }
     };
-    let addr_ptr: MutPtr<in_addr> = dst.cast();
-    env.mem.write(addr_ptr, addr);
-    1 // address was valid, success
+    log_dbg!("inet_pton '{}'", str);
+    match af {
+        AF_INET => match str.parse::<Ipv4Addr>() {
+            Ok(address) => {
+                let addr = in_addr {
+                    s_addr: u32::from_le_bytes(address.octets()),
+                };
+                let addr_ptr: MutPtr<in_addr> = dst.cast();
+                env.mem.write(addr_ptr, addr);
+                1 // address was valid, success
+            }
+            Err(_) => {
+                log!(
+                    "inet_pton({:?}): not a valid IPv4 address, returning 0",
+                    str
+                );
+                0
+            }
+        },
+        AF_INET6 => match str.parse::<Ipv6Addr>() {
+            Ok(address) => {
+                let dst_bytes: MutPtr<u8> = dst.cast();
+                env.mem
+                    .bytes_at_mut(dst_bytes, 16)
+                    .copy_from_slice(&address.octets());
+                1 // address was valid, success
+            }
+            Err(_) => {
+                log!(
+                    "inet_pton({:?}): not a valid IPv6 address, returning 0",
+                    str
+                );
+                0
+            }
+        },
+        _ => {
+            log!("inet_pton: unsupported address family {}", af);
+            crate::libc::errno::set_errno(env, crate::libc::errno::EAFNOSUPPORT);
+            -1
+        }
+    }
 }
 
 /// `htonl` — host to network byte order (32-bit).

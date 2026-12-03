@@ -34,6 +34,25 @@ const VM_PROT_WRITE: vm_prot_t = 2;
 #[allow(dead_code)]
 const VM_PROT_EXECUTE: vm_prot_t = 4;
 
+const GNU_STRING_COPY_CTOR: &str = "__ZNSsC1ERKSs";
+const LEGACY_GNU_STRING_COPY_CTOR: [u8; 12] = [
+    0x80, 0xb5, 0x00, 0xaf, 0xff, 0xf7, 0xba, 0xff, 0x80, 0xbd, 0x00, 0xbf,
+];
+
+/// These verified signatures fit entirely in the ARM argument registers.
+/// Other members can have stack arguments that the wrapper cannot forward.
+fn is_legacy_gnu_ctor_or_dtor_safe_to_wrap(name: &str) -> bool {
+    matches!(
+        name,
+        "__ZNSsC1ERKSs"
+            | "__ZNSsC2ERKSs"
+            | "__ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEEC1ESt13_Ios_Openmode"
+            | "__ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEEC2ESt13_Ios_Openmode"
+            | "__ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEEC1ERKSsSt13_Ios_Openmode"
+            | "__ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEEC2ERKSsSt13_Ios_Openmode"
+    )
+}
+
 #[derive(Debug)]
 pub struct MachO {
     /// Name (for debugging purposes and sorting)
@@ -538,6 +557,96 @@ mod segment_tests {
         assert_eq!(image.exported_symbols.get("foo"), Some(&0x4041));
         assert_eq!(image.symbol_for_linking(&image, "foo"), Some(0x4041));
     }
+
+    #[test]
+    fn legacy_gnu_ctor_dtor_wrapper_filter_is_conservative() {
+        for name in [
+            "__ZNSsC1ERKSs",
+            "__ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEEC1ESt13_Ios_Openmode",
+            "__ZNSsC2ERKSs",
+        ] {
+            assert!(
+                is_legacy_gnu_ctor_or_dtor_safe_to_wrap(name),
+                "{name} should be wrapped"
+            );
+        }
+        for name in [
+            // Five arguments: the last one is passed on the stack.
+            "__ZNSsC1ERKSsmmRKSaIcE",
+            "__ZNSsC2ERKSsmmRKSaIwE",
+            "__ZNSt5ctypeIcEC1EPiPKmbm",
+            "__ZNSt5ctypeIcEC2EPiPKmbm",
+            "__ZNSsD1Ev",
+            // Deleting destructor, not part of the complete/base pair.
+            "__ZNSsD0Ev",
+            // Not a constructor or destructor.
+            "__ZNKSs4sizeEv",
+        ] {
+            assert!(
+                !is_legacy_gnu_ctor_or_dtor_safe_to_wrap(name),
+                "{name} should not be wrapped"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_string_copy_constructor_returns_this_after_running_original() {
+        use crate::cpu::{Cpu, CpuState};
+
+        let mut memory = Mem::new();
+        let mut image =
+            MachO::load_from_bytes(&thin(9, 84), &mut memory, "libstdc++.6.dylib".into(), 0)
+                .unwrap();
+        let entry = 0x4100;
+        let target = entry | GuestFunction::THUMB_BIT;
+        image
+            .external_symbols
+            .insert(GNU_STRING_COPY_CTOR.into(), target);
+        image
+            .exported_symbols
+            .insert(GNU_STRING_COPY_CTOR.into(), target);
+
+        // An unrelated implementation stays unchanged.
+        image.adapt_legacy_gnu_cxx_ctors_dtors(&mut memory);
+        assert_eq!(image.external_symbols[GNU_STRING_COPY_CTOR], target);
+
+        memory
+            .bytes_at_mut(Ptr::from_bits(entry), 12)
+            .copy_from_slice(&LEGACY_GNU_STRING_COPY_CTOR);
+        // The recognized entry calls entry - 0x84. Use a stand-in that
+        // writes the second argument through `this` and returns zero.
+        memory
+            .bytes_at_mut(Ptr::from_bits(entry - 0x84), 6)
+            .copy_from_slice(&[0x01, 0x60, 0x00, 0x20, 0x70, 0x47]);
+        image.adapt_legacy_gnu_cxx_ctors_dtors(&mut memory);
+        let wrapper = image.external_symbols[GNU_STRING_COPY_CTOR];
+        assert_ne!(wrapper, target);
+        assert_eq!(image.exported_symbols[GNU_STRING_COPY_CTOR], wrapper);
+
+        let this: Ptr<u32, true> = Ptr::from_bits(0x4200);
+        let return_pc = 0x4300;
+        let stack = memory.alloc(256);
+        let mut cpu = Cpu::new(None);
+        cpu.set_cpsr(Cpu::CPSR_USER_MODE);
+        cpu.regs_mut()[0] = this.to_bits();
+        cpu.regs_mut()[1] = 42;
+        cpu.regs_mut()[Cpu::SP] = stack.to_bits() + 256;
+        cpu.regs_mut()[Cpu::LR] = return_pc | GuestFunction::THUMB_BIT;
+        cpu.branch(GuestFunction::from_addr_with_thumb_bit(wrapper));
+        for _ in 0..16 {
+            if cpu.regs()[Cpu::PC] == return_pc {
+                break;
+            }
+            assert!(matches!(
+                cpu.run_or_step(&mut memory, None),
+                CpuState::Normal
+            ));
+        }
+        assert_eq!(cpu.regs()[Cpu::PC], return_pc);
+        assert_eq!(cpu.regs()[0], this.to_bits());
+        assert_eq!(memory.read(this), 42);
+    }
+
     #[test]
     fn segment_bounds_and_virtual_tail() {
         assert!(validate_segment_file_range(0x100, 0x100, 0x1000, 0x200).is_ok());
@@ -1016,6 +1125,70 @@ impl MachO {
         } else {
             self.external_symbols.get(name).copied()
         }
+    }
+
+    /// Bridge the bundled GNU C++ constructors and destructors to the iOS
+    /// ARM32 ABI, which expects a member function to return its original
+    /// `this` in r0. The legacy library returns `void` and often clobbers r0,
+    /// which breaks callers such as `std::stringstream`'s constructor.
+    pub(crate) fn adapt_legacy_gnu_cxx_ctors_dtors(&mut self, mem: &mut Mem) {
+        if !matches!(
+            self.name.as_str(),
+            "libstdc++.6.dylib" | "libstdc++.6.0.9.dylib"
+        ) {
+            return;
+        }
+        let Some(&target) = self.external_symbols.get(GNU_STRING_COPY_CTOR) else {
+            return;
+        };
+        if target & GuestFunction::THUMB_BIT == 0
+            || mem.get_bytes_fallible(Ptr::from_bits(target & !GuestFunction::THUMB_BIT), 12)
+                != Some(&LEGACY_GNU_STRING_COPY_CTOR)
+        {
+            return;
+        }
+
+        let mut pairs: Vec<(String, u32)> = Vec::new();
+        for (name, target) in &self.external_symbols {
+            if *target & GuestFunction::THUMB_BIT != 0
+                && is_legacy_gnu_ctor_or_dtor_safe_to_wrap(name)
+            {
+                pairs.push((name.to_owned(), *target));
+            }
+        }
+        // Deterministic output so the mapping is reproducible between runs.
+        pairs.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let size = (pairs.len() * 20) as GuestUSize;
+        let count = pairs.len();
+        let Some(buffer) = mem.try_memalign_in_heap(None, 4, size) else {
+            return;
+        };
+        let base = buffer.to_bits();
+        let bytes = mem.bytes_at_mut(buffer.cast(), size);
+        for (index, (name, target)) in pairs.into_iter().enumerate() {
+            let wrapper = &mut bytes[index * 20..][..20];
+            // Thumb wrapper with an aligned stack. The original library uses
+            // SJLJ exceptions, which can skip this frame without unwind
+            // metadata.
+            wrapper[..16].copy_from_slice(&[
+                0x10, 0xb5, // push {r4, lr}
+                0x04, 0x46, // mov r4, r0
+                0xdf, 0xf8, 0x08, 0xc0, // ldr.w r12, [pc, #8]
+                0xe0, 0x47, // blx r12
+                0x20, 0x46, // mov r0, r4
+                0x10, 0xbd, // pop {r4, pc}
+                0x00, 0xbf, // nop (align the literal)
+            ]);
+            wrapper[16..].copy_from_slice(&target.to_le_bytes());
+            let address = (base + (index * 20) as u32) | GuestFunction::THUMB_BIT;
+            self.external_symbols.insert(name.clone(), address);
+            self.exported_symbols.insert(name, address);
+        }
+        log!(
+            "Adapted ARM32 return value of {} bundled GNU C++ constructor/destructor symbols",
+            count
+        );
     }
 
     /// Load the all the sections from a Mach-O binary (from `path`) into the

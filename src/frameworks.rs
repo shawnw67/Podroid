@@ -41,6 +41,7 @@ pub mod core_media;
 pub mod core_motion;
 pub mod core_telephony;
 pub mod core_text;
+pub mod external_accessory;
 pub mod foundation;
 pub mod game_controller;
 pub mod game_kit;
@@ -79,6 +80,7 @@ pub struct State {
     core_animation: core_animation::State,
     core_foundation: core_foundation::State,
     core_graphics: core_graphics::State,
+    pub external_accessory: external_accessory::State,
     foundation: foundation::State,
     game_controller: game_controller::State,
     game_kit: game_kit::State,

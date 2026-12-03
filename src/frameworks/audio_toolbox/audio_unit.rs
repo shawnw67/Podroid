@@ -1326,230 +1326,298 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
     } else {
         sample_rate
     };
-    let number_frames = render_frame_count(
-        elapsed_time.as_secs_f64(),
-        render_rate,
-        audio_unit_host_object.maximum_frames_per_slice,
-    );
 
-    let bytes_per_channel = stream_format.bits_per_channel / 8;
-    let actual_bytes_per_frame = stream_format.channels_per_frame * bytes_per_channel;
-
-    let buffer_size = number_frames
-        * if planar_stereo_float {
-            bytes_per_channel
-        } else {
-            actual_bytes_per_frame
-        };
-
-    // Alloc callback arguments
-    let action_flags = env.mem.alloc_and_write(0);
-
-    let (audio_buffer_list, buffer1Data, buffer2Data): (
-        MutVoidPtr,
-        MutVoidPtr,
-        Option<MutVoidPtr>,
-    ) = if input_stream_format.is_some() && !planar_stereo_float {
-        let bufferData = env.mem.alloc(buffer_size);
-        let audio_buffer_list: AudioBufferList<1> = AudioBufferList {
-            number_buffers: 1,
-            buffers: [AudioBuffer {
-                number_channels: stream_format.channels_per_frame,
-                data_byte_size: buffer_size,
-                data: bufferData,
-            }],
-        };
-        (
-            env.mem.alloc_and_write(audio_buffer_list).cast(),
-            bufferData,
-            None,
-        )
-    } else {
-        // Resident Evil 4 expects 2 buffers
-        // though it copies the same data to both
-        let buffer1Data = env.mem.alloc(buffer_size);
-        let buffer2Data = env.mem.alloc(buffer_size);
-        let audio_buffer_list: AudioBufferList<2> = AudioBufferList {
-            number_buffers: 2,
-            buffers: [
-                AudioBuffer {
-                    number_channels: if planar_stereo_float {
-                        1
-                    } else {
-                        stream_format.channels_per_frame
-                    },
-                    data_byte_size: buffer_size,
-                    data: buffer1Data,
-                },
-                AudioBuffer {
-                    number_channels: if planar_stereo_float {
-                        1
-                    } else {
-                        stream_format.channels_per_frame
-                    },
-                    data_byte_size: buffer_size,
-                    data: buffer2Data,
-                },
-            ],
-        };
-        (
-            env.mem.alloc_and_write(audio_buffer_list).cast(),
-            buffer1Data,
-            Some(buffer2Data),
-        )
-    };
-
-    // Run render callback
+    // Pre-buffering. The audio is pumped from the main run loop, so a heavy 3D
+    // game (e.g. Modern Combat 4) stalls the supply whenever its main thread
+    // hitches; the shallow OpenAL queue then underruns and the audio turns
+    // choppy. Produce several buffers per pump so the queue keeps enough
+    // headroom to ride out main-thread jitter. Each callback still respects the
+    // unit's maximum frames per slice (and the 2048 cap Ace Combat Xi needs),
+    // so this only changes how many buffers get queued, never their size.
+    //
+    // Everything the loop needs is copied out of the host object up front: the
+    // early `&mut` borrow must not live across the loop, because the render
+    // callbacks re-borrow the instance below.
+    let max_slice = audio_unit_host_object.maximum_frames_per_slice;
+    let mixer_voice = audio_unit_host_object.mixer_voice;
+    let mixer_rate = audio_unit_host_object.mixer_rate;
     let input_callback = audio_unit_host_object.render_callback;
     let callback_bus = audio_unit_host_object.callback_bus;
-    let sample_time = audio_unit_host_object.sample_time;
-    let host_time = crate::libc::mach::time::mach_absolute_time(env);
-    let timestamp = env.mem.alloc_and_write(AudioTimeStamp {
-        sample_time,
-        host_time,
-        rate_scalar: 1.0,
-        world_clock_type: 0,
-        SMPTE_time: SMPTETime {
-            subframes: 0,
-            subframe_divisor: 0,
-            counter: 0,
-            type_: 0,
-            flags: 0,
-            hours: 0,
-            minutes: 0,
-            seconds: 0,
-            frames: 0,
-        },
-        flags: 1 | 2 | 4,
-        _reserved: 0,
-    });
-    let call = RenderNotification {
-        unit: audio_unit,
-        source: al_source,
-        started_at: render_started_at,
-        flags: action_flags,
-        timestamp: timestamp.cast_const().cast(),
-        frames: number_frames,
-        data: audio_buffer_list,
-        bus: callback_bus,
+    let mut sample_time = audio_unit_host_object.sample_time;
+    let queued_now = unsafe {
+        let mut q = 0;
+        context.GetSourcei(al_source, AL_BUFFERS_QUEUED, &mut q);
+        q.max(0) as usize
     };
-    call_render_notifies(env, &call, 1 << 2);
-    if render_is_active(env, &call) {
-        env.mem.write(action_flags, 0);
-        if let Some(AURenderCallbackStruct {
-            input_proc,
-            input_proc_ref_con,
-        }) = input_callback
-        {
-            let _: OSStatus = input_proc.call_from_host(
-                env,
-                (
-                    input_proc_ref_con,
-                    action_flags,
-                    timestamp.cast_const(),
-                    callback_bus,
-                    number_frames,
-                    audio_buffer_list,
-                ),
-            );
-        }
-    }
-    if render_is_active(env, &call) {
-        call_render_notifies(env, &call, 1 << 3);
-    }
-    env.mem.free(timestamp.cast());
+    const PREBUFFER_TARGET: usize = 6;
+    let produce_count = PREBUFFER_TARGET
+        .saturating_sub(queued_now)
+        .min(PREBUFFER_TARGET);
 
-    // Guest callbacks may stop or dispose the unit while a render is pending.
-    let object = audio_components::State::get(&mut env.framework_state)
-        .audio_component_instances
-        .get_mut(&audio_unit);
-    let still_rendering = object.as_ref().is_some_and(|unit| {
-        unit.started
-            && unit.al_source == Some(al_source)
-            && unit.last_render_time == render_started_at
-    });
-    if !still_rendering {
-        if let Some(unit) = object {
-            unit.is_running_handler = false;
+    for produce_index in 0..produce_count {
+        let number_frames = if produce_index == 0 {
+            render_frame_count(elapsed_time.as_secs_f64(), render_rate, max_slice)
+        } else {
+            max_slice.min(2048)
+        };
+
+        {
+            static DIAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = DIAG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n < 12 {
+                log!(
+                "AudioUnit render diag: rate={} hw_rate={} max_slice={} mixer={} mixer_rate={} planar={} frames={} elapsed_ms={:.2} queued={} produce={}",
+                sample_rate,
+                current_hardware_sample_rate,
+                max_slice,
+                mixer_voice,
+                mixer_rate,
+                planar_stereo_float,
+                number_frames,
+                elapsed_time.as_secs_f64() * 1000.0,
+                queued_now,
+                produce_count,
+            );
+            }
         }
-        if !al_buffers.is_empty() {
-            let context = env
-                .framework_state
-                .audio_toolbox
+
+        let bytes_per_channel = stream_format.bits_per_channel / 8;
+        let actual_bytes_per_frame = stream_format.channels_per_frame * bytes_per_channel;
+
+        let buffer_size = number_frames
+            * if planar_stereo_float {
+                bytes_per_channel
+            } else {
+                actual_bytes_per_frame
+            };
+
+        // Alloc callback arguments
+        let action_flags = env.mem.alloc_and_write(0);
+
+        let (audio_buffer_list, buffer1Data, buffer2Data): (
+            MutVoidPtr,
+            MutVoidPtr,
+            Option<MutVoidPtr>,
+        ) = if input_stream_format.is_some() && !planar_stereo_float {
+            let bufferData = env.mem.alloc(buffer_size);
+            let audio_buffer_list: AudioBufferList<1> = AudioBufferList {
+                number_buffers: 1,
+                buffers: [AudioBuffer {
+                    number_channels: stream_format.channels_per_frame,
+                    data_byte_size: buffer_size,
+                    data: bufferData,
+                }],
+            };
+            (
+                env.mem.alloc_and_write(audio_buffer_list).cast(),
+                bufferData,
+                None,
+            )
+        } else {
+            // Resident Evil 4 expects 2 buffers
+            // though it copies the same data to both
+            let buffer1Data = env.mem.alloc(buffer_size);
+            let buffer2Data = env.mem.alloc(buffer_size);
+            let audio_buffer_list: AudioBufferList<2> = AudioBufferList {
+                number_buffers: 2,
+                buffers: [
+                    AudioBuffer {
+                        number_channels: if planar_stereo_float {
+                            1
+                        } else {
+                            stream_format.channels_per_frame
+                        },
+                        data_byte_size: buffer_size,
+                        data: buffer1Data,
+                    },
+                    AudioBuffer {
+                        number_channels: if planar_stereo_float {
+                            1
+                        } else {
+                            stream_format.channels_per_frame
+                        },
+                        data_byte_size: buffer_size,
+                        data: buffer2Data,
+                    },
+                ],
+            };
+            (
+                env.mem.alloc_and_write(audio_buffer_list).cast(),
+                buffer1Data,
+                Some(buffer2Data),
+            )
+        };
+
+        // Run render callback (input_callback / callback_bus / sample_time were
+        // copied out before the pre-buffering loop).
+        let host_time = crate::libc::mach::time::mach_absolute_time(env);
+        let timestamp = env.mem.alloc_and_write(AudioTimeStamp {
+            sample_time,
+            host_time,
+            rate_scalar: 1.0,
+            world_clock_type: 0,
+            SMPTE_time: SMPTETime {
+                subframes: 0,
+                subframe_divisor: 0,
+                counter: 0,
+                type_: 0,
+                flags: 0,
+                hours: 0,
+                minutes: 0,
+                seconds: 0,
+                frames: 0,
+            },
+            flags: 1 | 2 | 4,
+            _reserved: 0,
+        });
+        let call = RenderNotification {
+            unit: audio_unit,
+            source: al_source,
+            started_at: render_started_at,
+            flags: action_flags,
+            timestamp: timestamp.cast_const().cast(),
+            frames: number_frames,
+            data: audio_buffer_list,
+            bus: callback_bus,
+        };
+        call_render_notifies(env, &call, 1 << 2);
+        if render_is_active(env, &call) {
+            env.mem.write(action_flags, 0);
+            if let Some(AURenderCallbackStruct {
+                input_proc,
+                input_proc_ref_con,
+            }) = input_callback
+            {
+                let _: OSStatus = input_proc.call_from_host(
+                    env,
+                    (
+                        input_proc_ref_con,
+                        action_flags,
+                        timestamp.cast_const(),
+                        callback_bus,
+                        number_frames,
+                        audio_buffer_list,
+                    ),
+                );
+            }
+        }
+        if render_is_active(env, &call) {
+            call_render_notifies(env, &call, 1 << 3);
+        }
+        env.mem.free(timestamp.cast());
+
+        // Guest callbacks may stop or dispose the unit while a render is
+        // pending.
+        let object = audio_components::State::get(&mut env.framework_state)
+            .audio_component_instances
+            .get_mut(&audio_unit);
+        let still_rendering = object.as_ref().is_some_and(|unit| {
+            unit.started
+                && unit.al_source == Some(al_source)
+                && unit.last_render_time == render_started_at
+        });
+        if !still_rendering {
+            if let Some(unit) = object {
+                unit.is_running_handler = false;
+            }
+            if !al_buffers.is_empty() {
+                let context = env
+                    .framework_state
+                    .audio_toolbox
+                    .al_context
+                    .make_al_context_current(env.openal_manager.as_mut());
+                unsafe {
+                    context.DeleteBuffers(al_buffers.len() as i32, al_buffers.as_ptr());
+                }
+            }
+            env.mem.free(action_flags.cast());
+            env.mem.free(buffer1Data.cast());
+            if let Some(buffer) = buffer2Data {
+                env.mem.free(buffer.cast());
+            }
+            env.mem.free(audio_buffer_list.cast());
+            return;
+        }
+
+        let at_state = &mut env.framework_state.audio_toolbox;
+        let context = at_state
+            .al_context
+            .make_al_context_current(env.openal_manager.as_mut());
+
+        let (al_format, processed_data) = if planar_stereo_float {
+            let output = interleave_float_stereo(
+                env.mem.bytes_at(buffer1Data.cast(), buffer_size),
+                env.mem.bytes_at(buffer2Data.unwrap().cast(), buffer_size),
+            );
+            (AL_FORMAT_STEREO16, output)
+        } else {
+            let (format, _, data) =
+                decode_buffer(&env.mem, &stream_format, buffer1Data.cast(), buffer_size);
+            (format, data)
+        };
+
+        unsafe {
+            // Get an unqueued buffer or create a new one. Buffers left in the
+            // pool are recycled across pre-buffered rounds and only deleted
+            // once, after the loop: deleting them here would leave stale
+            // handles in `al_buffers` for the next round to pop, which makes
+            // alBufferData fail with AL_INVALID_NAME.
+            let al_buffer = al_buffers.pop().unwrap_or_else(|| {
+                let mut al_buffer = 0;
+                context.GenBuffers(1, &mut al_buffer);
+                al_buffer
+            });
+
+            context.BufferData(
+                al_buffer,
+                al_format,
+                processed_data.as_ptr() as *const ALvoid,
+                processed_data.len().try_into().unwrap(),
+                sample_rate as i32,
+            );
+            context.SourceQueueBuffers(al_source, 1, &al_buffer);
+
+            let mut al_source_state = 0;
+            context.GetSourcei(al_source, AL_SOURCE_STATE, &mut al_source_state);
+            if al_source_state != AL_PLAYING {
+                context.SourcePlay(al_source);
+            }
+
+            // TODO: Play buffer 2 (In RE4 its the same as buffer 1 though)
+
+            assert_eq!(context.GetError(), 0);
+        }
+
+        // TODO: Do something with the action flags?
+        env.mem.free(action_flags.cast_void());
+
+        env.mem.free(buffer1Data.cast_void());
+        if let Some(buffer2Data) = buffer2Data {
+            env.mem.free(buffer2Data.cast_void());
+        }
+
+        env.mem.free(audio_buffer_list.cast_void());
+
+        // Accumulate the sample time across pre-buffered buffers; the host
+        // object is written back once, after the loop.
+        sample_time += f64::from(number_frames);
+    } // for produce_index
+
+    // Return the recycled-but-unused buffers to the driver once, now that
+    // every pre-buffered round has claimed the ones it needed.
+    if !al_buffers.is_empty() {
+        {
+            let at_state = &mut env.framework_state.audio_toolbox;
+            let context = at_state
                 .al_context
                 .make_al_context_current(env.openal_manager.as_mut());
             unsafe {
                 context.DeleteBuffers(al_buffers.len() as i32, al_buffers.as_ptr());
+                assert_eq!(context.GetError(), 0);
             }
         }
-        env.mem.free(action_flags.cast());
-        env.mem.free(buffer1Data.cast());
-        if let Some(buffer) = buffer2Data {
-            env.mem.free(buffer.cast());
-        }
-        env.mem.free(audio_buffer_list.cast());
-        return;
+        al_buffers.clear();
     }
-
-    let at_state = &mut env.framework_state.audio_toolbox;
-    let context = at_state
-        .al_context
-        .make_al_context_current(env.openal_manager.as_mut());
-
-    let (al_format, processed_data) = if planar_stereo_float {
-        let output = interleave_float_stereo(
-            env.mem.bytes_at(buffer1Data.cast(), buffer_size),
-            env.mem.bytes_at(buffer2Data.unwrap().cast(), buffer_size),
-        );
-        (AL_FORMAT_STEREO16, output)
-    } else {
-        let (format, _, data) =
-            decode_buffer(&env.mem, &stream_format, buffer1Data.cast(), buffer_size);
-        (format, data)
-    };
-
-    unsafe {
-        // Get an unqueued buffer or create a new one
-        let al_buffer = al_buffers.pop().unwrap_or_else(|| {
-            let mut al_buffer = 0;
-            context.GenBuffers(1, &mut al_buffer);
-            al_buffer
-        });
-
-        context.BufferData(
-            al_buffer,
-            al_format,
-            processed_data.as_ptr() as *const ALvoid,
-            processed_data.len().try_into().unwrap(),
-            sample_rate as i32,
-        );
-        context.SourceQueueBuffers(al_source, 1, &al_buffer);
-
-        let mut al_source_state = 0;
-        context.GetSourcei(al_source, AL_SOURCE_STATE, &mut al_source_state);
-        if al_source_state != AL_PLAYING {
-            context.SourcePlay(al_source);
-        }
-
-        // TODO: Play buffer 2 (In RE4 its the same as buffer 1 though)
-
-        // Clear unused buffers
-        if !al_buffers.is_empty() {
-            context.DeleteBuffers(al_buffers.len() as i32, al_buffers.as_ptr());
-        }
-
-        assert_eq!(context.GetError(), 0);
-    }
-
-    // TODO: Do something with the action flags?
-    env.mem.free(action_flags.cast_void());
-
-    env.mem.free(buffer1Data.cast_void());
-    if let Some(buffer2Data) = buffer2Data {
-        env.mem.free(buffer2Data.cast_void());
-    }
-
-    env.mem.free(audio_buffer_list.cast_void());
 
     let audio_unit_host_object = audio_components::State::get(&mut env.framework_state)
         .audio_component_instances
@@ -1558,7 +1626,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
     // Reborrow as mutable to update the last render time
 
     audio_unit_host_object.last_render_time = Some(now);
-    audio_unit_host_object.sample_time = sample_time + f64::from(number_frames);
+    audio_unit_host_object.sample_time = sample_time;
     audio_unit_host_object.is_running_handler = false;
 }
 

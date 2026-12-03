@@ -57,6 +57,7 @@ pub const DYLIB_LIST: &[&super::HostDylib] = &[
     &frameworks::core_motion::DYLIB,
     &frameworks::core_telephony::DYLIB,
     &frameworks::core_text::DYLIB,
+    &frameworks::external_accessory::DYLIB,
     &frameworks::foundation::DYLIB,
     &frameworks::game_controller::DYLIB,
     &frameworks::game_kit::DYLIB,

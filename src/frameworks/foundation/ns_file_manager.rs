@@ -795,6 +795,17 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)fileSystemAttributesAtPath:(id)path // NSString *
+{
+    // Deprecated since iPhone OS 2.0, but Inotia 2 (and probably other old
+    // Com2uS/Cocos games) still call it to check free disk space before
+    // saving. It's the same information as
+    // attributesOfFileSystemForPath:error:, which never fails.
+    log_once!("Warning: NSFileManager fileSystemAttributesAtPath: is deprecated; forwarding to attributesOfFileSystemForPath:error:");
+    let error: MutPtr<id> = MutPtr::null();
+    msg![env; this attributesOfFileSystemForPath:path error:error]
+}
+
 - (id)attributesOfFileSystemForPath:(id)_path
                               error:(MutPtr<id>)error {
     // TODO: other attributes

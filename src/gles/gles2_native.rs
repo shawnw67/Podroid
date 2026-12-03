@@ -320,6 +320,237 @@ fn shader_has_default_float_precision(source: &str) -> bool {
     false
 }
 
+/// Return whether `line` is a top-level default precision declaration such as
+/// `precision highp float;`.
+fn is_precision_declaration(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(rest) = trimmed.strip_prefix("precision") else {
+        return false;
+    };
+    if !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let mut parts = rest.split_whitespace();
+    matches!(parts.next(), Some("lowp" | "mediump" | "highp")) && parts.next().is_some()
+}
+
+/// A precision declaration paired with the `#if`/`#ifdef`/`#ifndef` lines that
+/// enclose it in the original shader, outermost first.
+type GuardedPrecision = (Vec<String>, String);
+
+/// Split a leading run of preprocessor directives and precision declarations
+/// so the caller can emit the directives before the precision statements.
+///
+/// GLSL ES requires every `#extension` directive — including conditional ones
+/// inside `#if` — to appear before any non-preprocessor token. The guest-side
+/// preprocessor injects `precision highp int;`/`precision highp float;` right
+/// after the leading `#version`/`#extension` lines, which can leave a
+/// `#if ... #extension ... #endif` block *after* those precision statements and
+/// trigger "Extension directive must occur before any non-preprocessor tokens".
+/// Splitting the leading run lets us emit the directives ahead of the precision
+/// declarations without disturbing the rest of the shader.
+///
+/// Precision declarations therefore move into a second pass. A declaration that
+/// sits inside a conditional keeps its `#if` guard there, so the branch still
+/// decides whether it applies, while the first pass can emit the complete
+/// directive structure — including every `#extension` — ahead of it.
+///
+/// Returns `(directives, guarded_precisions, rest)`, where each guarded
+/// precision carries the stack of `#if`/`#ifdef`/`#ifndef` lines enclosing it.
+/// Stops at the last balanced conditional before the first ordinary token. A
+/// header that uses `#else`/`#elif` keeps its original layout, because lifting
+/// a declaration out of such a branch would change which one is active.
+fn split_leading_directives_and_precision(
+    lines: &[String],
+) -> (Vec<String>, Vec<GuardedPrecision>, Vec<String>) {
+    fn keyword(line: &str) -> Option<&str> {
+        let after_hash = line.trim().strip_prefix('#')?;
+        Some(
+            after_hash
+                .trim_start()
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or(""),
+        )
+    }
+
+    let mut end = 0;
+    let mut cond_depth: usize = 0;
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("/*") {
+            if cond_depth == 0 {
+                end = i + 1;
+            }
+            continue;
+        }
+        match keyword(line) {
+            Some("if" | "ifdef" | "ifndef") => cond_depth += 1,
+            Some("endif") => cond_depth = cond_depth.saturating_sub(1),
+            Some(_) => {}
+            None => {
+                if !is_precision_declaration(trimmed) {
+                    // Ordinary token: the leading run is over.
+                    break;
+                }
+                if cond_depth == 0 {
+                    end = i + 1;
+                }
+                continue;
+            }
+        }
+        if cond_depth == 0 {
+            end = i + 1;
+        }
+    }
+
+    let header = &lines[..end];
+    let rest = lines[end..].to_vec();
+
+    // `#else`/`#elif` makes the active branch depend on the condition, so a
+    // declaration cannot be lifted out of it without changing behaviour. Fall
+    // back to the conservative split: only discard top-level declarations.
+    if header
+        .iter()
+        .any(|line| matches!(keyword(line), Some("else" | "elif")))
+    {
+        let mut directives = Vec::new();
+        let mut precisions = Vec::new();
+        let mut cond_depth = 0usize;
+        for line in header {
+            if cond_depth == 0 && is_precision_declaration(line) {
+                precisions.push((Vec::new(), line.clone()));
+            } else {
+                directives.push(line.clone());
+            }
+            match keyword(line) {
+                Some("if" | "ifdef" | "ifndef") => cond_depth += 1,
+                Some("endif") => cond_depth = cond_depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        return (directives, precisions, rest);
+    }
+
+    let mut directives = Vec::new();
+    let mut precisions = Vec::new();
+    let mut guards: Vec<String> = Vec::new();
+    for line in header {
+        match keyword(line) {
+            Some("if" | "ifdef" | "ifndef") => {
+                guards.push(line.clone());
+                directives.push(line.clone());
+            }
+            Some("endif") => {
+                guards.pop();
+                directives.push(line.clone());
+            }
+            _ if is_precision_declaration(line) => {
+                precisions.push((guards.clone(), line.clone()));
+            }
+            _ => directives.push(line.clone()),
+        }
+    }
+    (directives, precisions, rest)
+}
+
+/// Lift `#extension` directives that the guest app itself placed inside plain
+/// conditional blocks in the body (e.g. Dungeon Hunter 2 enables
+/// `GL_OES_texture_3D` under `#if TEXTURE_TYPE == TEXTURE_3D`) back above the
+/// non-preprocessor tokens. GLES requires every extension directive before any
+/// non-preprocessor token, so leaving them after a hoisted `precision`
+/// declaration still trips strict drivers.
+///
+/// Returns the lifted blocks (each re-wrapped in its `#if` guards) and the
+/// remaining lines. Directives guarded by a chain containing `#else`/`#elif`
+/// are left in place, because the active branch is not known statically and
+/// such a branch is usually the non-GLES one the preprocessor skips anyway.
+fn extract_body_extensions(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
+    fn keyword(line: &str) -> Option<&str> {
+        let after_hash = line.trim().strip_prefix('#')?;
+        Some(
+            after_hash
+                .trim_start()
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or(""),
+        )
+    }
+
+    // Guard stack entries are the `#if` line and whether the block has an
+    // `#else`/`#elif`.
+    let mut guards: Vec<(String, bool)> = Vec::new();
+    let mut lifted: Vec<String> = Vec::new();
+    let mut rest: Vec<String> = Vec::new();
+
+    for line in lines {
+        match keyword(&line) {
+            Some("if" | "ifdef" | "ifndef") => {
+                guards.push((line.clone(), false));
+                rest.push(line);
+            }
+            Some("else" | "elif") => {
+                if let Some(top) = guards.last_mut() {
+                    top.1 = true;
+                }
+                rest.push(line);
+            }
+            Some("endif") => {
+                guards.pop();
+                rest.push(line);
+            }
+            Some("extension") if guards.iter().all(|(_, has_else)| !has_else) => {
+                let mut block = String::new();
+                for (guard, _) in &guards {
+                    block.push_str(guard);
+                    block.push('\n');
+                }
+                block.push_str(&line);
+                block.push('\n');
+                for _ in &guards {
+                    block.push_str("#endif\n");
+                }
+                lifted.push(block);
+                // The `#if`/`#endif` skeleton stays in `rest`; only the
+                // extension line itself is removed from its original spot.
+            }
+            _ => rest.push(line),
+        }
+    }
+    (lifted, rest)
+}
+
+/// Substitute the uniform-only expressions in a legacy shadow shader whose
+/// globals are initialized from uniforms. Strict GLES compilers reject those
+/// initializers. Limit the rewrite to the observed declarations and reads so
+/// a shader that mutates either global retains its original behavior.
+fn inline_legacy_shadow_uniform_initializers(source: &str) -> String {
+    let matrix_decl = "highp mat4 ShadowMapWorldViewProj = ShadowMapViewProj * matWorld;";
+    let color_decl = "highp vec3 ShadowColorInv = vec3(1.0,1.0,1.0) - ShadowColor;";
+    let matrix_read = "vShadowMapCoord = (ShadowMapWorldViewProj * vec4(position.xyz,1.0));";
+    let color_read_a = "vShadowColor = 1.0 - getShadowDistanceFactor(position) * ShadowColorInv;";
+    let color_read_b = "vShadowColor = 1.0 - factor * ShadowColorInv;";
+    if !source.contains("uniform highp mat4 matWorld;")
+        || !source.contains("uniform highp mat4 ShadowMapViewProj;")
+        || !source.contains("uniform highp vec3 ShadowColor;")
+        || source.matches(matrix_decl).count() != 1
+        || source.matches(color_decl).count() != 1
+        || source.matches(matrix_read).count() != 2
+        || source.matches(color_read_a).count() != 1
+        || source.matches(color_read_b).count() != 1
+        || source.matches("ShadowMapWorldViewProj").count() != 3
+        || source.matches("ShadowColorInv").count() != 3
+    {
+        return source.to_owned();
+    }
+
+    source
+        .replace(matrix_decl, "")
+        .replace(color_decl, "")
+        .replace("ShadowMapWorldViewProj", "(ShadowMapViewProj * matWorld)")
+        .replace("ShadowColorInv", "(vec3(1.0,1.0,1.0) - ShadowColor)")
+}
+
 /// Patch a GLSL ES shader source for compatibility with native ES 2.0 drivers
 /// that may not support all extensions the guest app expects.
 ///
@@ -344,6 +575,10 @@ fn shader_has_default_float_precision(source: &str) -> bool {
 ///    variable declarations in function scope.
 /// 6. Enabling `GL_OES_texture_3D` for shaders that use 3D samplers when the
 ///    host driver advertises support.
+/// 7. Emitting every leading `precision` declaration after the leading
+///    preprocessor directives, so a conditional `#if ... #extension ... #endif`
+///    block always precedes all non-preprocessor tokens — including when an
+///    earlier conditional branch declares a default precision.
 fn patch_shader_for_native_es2(
     source: &str,
     texture_lod_ext_supported: bool,
@@ -361,6 +596,7 @@ fn patch_shader_for_native_es2(
         is_vertex_shader,
         shadow_samplers_ext_supported && !is_vertex_shader && !shared_by_both_stages,
     );
+    let source = inline_legacy_shadow_uniform_initializers(&source);
     let lines: Vec<&str> = source.lines().collect();
 
     // Separate lines into categories for hoisting.
@@ -417,6 +653,12 @@ fn patch_shader_for_native_es2(
         extension_lines.push("#extension GL_OES_texture_3D : enable".to_owned());
     }
 
+    let (header_directives, header_precisions, body_rest) =
+        split_leading_directives_and_precision(&body_lines);
+    // The guest's own body-level `#extension` directives must also precede the
+    // hoisted precision declarations.
+    let (body_extensions, body_rest) = extract_body_extensions(body_rest);
+
     let mut out = String::with_capacity(source.len() + 64);
     if let Some(v) = &version_line {
         out.push_str(v);
@@ -426,11 +668,29 @@ fn patch_shader_for_native_es2(
         out.push_str(ext);
         out.push('\n');
     }
+    for line in &header_directives {
+        out.push_str(line.as_str());
+        out.push('\n');
+    }
+    for block in &body_extensions {
+        out.push_str(block.as_str());
+    }
+    for (guards, precision) in &header_precisions {
+        for guard in guards {
+            out.push_str(guard.as_str());
+            out.push('\n');
+        }
+        out.push_str(precision.as_str());
+        out.push('\n');
+        for _ in guards {
+            out.push_str("#endif\n");
+        }
+    }
     if inject_default_float_precision && !is_vertex_shader && !has_default_float_precision {
         out.push_str("precision mediump float;\n");
     }
-    for line in &body_lines {
-        out.push_str(line);
+    for line in &body_rest {
+        out.push_str(line.as_str());
         out.push('\n');
     }
 
@@ -533,7 +793,10 @@ fn replace_texture_lod_ext_calls(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{patch_shader_for_native_es2, shader_has_default_float_precision};
+    use super::{
+        inline_legacy_shadow_uniform_initializers, patch_shader_for_native_es2,
+        shader_has_default_float_precision,
+    };
 
     #[test]
     fn injects_default_float_precision_when_missing() {
@@ -604,6 +867,175 @@ mod tests {
         assert!(!vertex.contains("GL_EXT_shadow_samplers"));
         assert!(!unsupported_fragment.contains("GL_EXT_shadow_samplers"));
         assert!(supported_fragment.contains("#extension GL_EXT_shadow_samplers : require"));
+    }
+
+    #[test]
+    fn emits_precision_after_leading_conditional_extension_block() {
+        // The guest-side preprocessor injects the precision declarations right
+        // after `#version`, so a conditional `#if ... #extension ... #endif`
+        // block ends up after them. The patch must move the precision
+        // statements below the whole directive block or strict ES 2.0 drivers
+        // reject the shader with "Extension directive must occur before any
+        // non-preprocessor tokens".
+        let src = "#version 100\n\
+                   precision highp int;\n\
+                   precision highp float;\n\
+                   #if defined(POMEHLE_TEST_3D)\n\
+                   #extension GL_OES_texture_3D : enable\n\
+                   #endif\n\
+                   uniform sampler3D u_volume;\n\
+                   void main() { gl_FragColor = texture3D(u_volume, vec3(0.5)); }\n";
+        let out = patch_shader_for_native_es2(src, true, false, false, true, false);
+        let ext_pos = out.find("#extension GL_OES_texture_3D : enable").unwrap();
+        let precision_pos = out.find("precision").unwrap();
+        assert!(
+            ext_pos < precision_pos,
+            "precision emitted before #extension:\n{out}"
+        );
+        // The precision declarations are preserved exactly once.
+        assert_eq!(out.matches("precision highp float;").count(), 1);
+        assert_eq!(out.matches("precision highp int;").count(), 1);
+        assert!(out.contains("uniform sampler3D u_volume;"));
+    }
+
+    #[test]
+    fn hoists_extension_past_conditional_precision() {
+        // A conditional default precision is still a non-preprocessor token, so
+        // it must not sit between a later `#if` and its `#extension`. The
+        // declaration keeps its guard but moves below every directive block.
+        let src = "#version 100\n\
+                   #if defined(TIGHTER_PRECISION)\n\
+                   precision highp float;\n\
+                   #endif\n\
+                   #if defined(POMEHLE_TEST_3D)\n\
+                   #extension GL_OES_texture_3D : enable\n\
+                   #endif\n\
+                   uniform sampler3D u_volume;\n\
+                   void main() { gl_FragColor = texture3D(u_volume, vec3(0.5)); }\n";
+        let out = patch_shader_for_native_es2(src, true, false, true, true, false);
+        let ext_pos = out.find("#extension GL_OES_texture_3D : enable").unwrap();
+        let precision_pos = out.find("precision highp float;").unwrap();
+        assert!(
+            ext_pos < precision_pos,
+            "precision emitted before #extension:\n{out}"
+        );
+        // The declaration is still applied only under its original condition.
+        let guard_pos = out.rfind("#if defined(TIGHTER_PRECISION)").unwrap();
+        assert!(guard_pos < precision_pos);
+        assert!(out[guard_pos..]
+            .starts_with("#if defined(TIGHTER_PRECISION)\nprecision highp float;\n#endif"));
+        assert_eq!(out.matches("precision highp float;").count(), 1);
+    }
+
+    #[test]
+    fn preserves_complete_directives_before_conditional_declarations() {
+        let src = "precision highp float;\n\
+                   precision highp int;\n\
+                   #define TEXTURE_TYPE 2\n\
+                   #if TEXTURE_TYPE == 2\n\
+                   #    extension GL_OES_texture_3D : enable\n\
+                   #endif\n\
+                   #if TEXTURE_TYPE == 2\n\
+                   uniform highp sampler3D texture;\n\
+                   #else\n\
+                   uniform highp sampler2D texture;\n\
+                   #endif\n\
+                   void main() { gl_FragColor = vec4(1.0); }\n";
+        let out = patch_shader_for_native_es2(src, true, false, true, true, false);
+        assert!(out.find("#    extension").unwrap() < out.find("precision highp").unwrap());
+        assert!(out.find("precision highp").unwrap() < out.find("uniform highp").unwrap());
+        assert!(out.contains("#define TEXTURE_TYPE 2"));
+    }
+
+    #[test]
+    fn lifts_guest_body_extension_above_precision() {
+        // Real Dungeon Hunter 2 fragment shader shape: the app enables
+        // GL_OES_texture_3D itself, inside a nested conditional, AFTER its
+        // precision declarations. Strict drivers reject the precision that
+        // ends up before that extension.
+        let src = "#define TEXTURE_2D 0\n\
+                   #define TEXTURE_3D 1\n\
+                   #define TEXTURE_TYPE 1\n\
+                   precision highp float;\n\
+                   precision highp int;\n\
+                   #if TEXTURE_TYPE == TEXTURE_3D\n\
+                   #    if GL_ES\n\
+                   #        extension GL_OES_texture_3D : enable\n\
+                   #    endif\n\
+                   uniform highp sampler3D texture;\n\
+                   #else\n\
+                   uniform highp sampler2D texture;\n\
+                   #endif\n\
+                   void main() { gl_FragColor = texture3D(texture, vec3(0.5)); }\n";
+        let out = patch_shader_for_native_es2(src, true, true, true, true, false);
+
+        // Every extension directive must come before every precision decl.
+        let mut last_ext = 0;
+        let mut first_precision = usize::MAX;
+        for (i, line) in out.lines().enumerate() {
+            let t = line.trim_start();
+            if t.starts_with("#extension")
+                || t.starts_with("# extension")
+                || t.starts_with("#        extension")
+            {
+                last_ext = last_ext.max(i);
+            }
+            if t.starts_with("precision ") {
+                first_precision = first_precision.min(i);
+            }
+        }
+        assert!(
+            last_ext < first_precision,
+            "an extension still sits after a precision declaration:\n{out}"
+        );
+        // The lifted extension keeps its guards so it is only enabled for 3D.
+        assert!(out.contains("#if TEXTURE_TYPE == TEXTURE_3D"));
+        assert!(out.contains("uniform highp sampler3D texture;"));
+    }
+
+    #[test]
+    fn keeps_conditional_precision_in_its_branch() {
+        let src = "precision highp float;\n\
+                   #if defined(HIGH_PRECISION)\n\
+                   precision highp int;\n\
+                   #else\n\
+                   precision mediump int;\n\
+                   #endif\n\
+                   #if defined(USE_TEXTURE)\n\
+                   #extension GL_OES_texture_3D : enable\n\
+                   #endif\n\
+                   void main() {}\n";
+        let out = patch_shader_for_native_es2(src, true, false, true, true, false);
+        assert!(out.contains("#if defined(HIGH_PRECISION)\nprecision highp int;\n#else\nprecision mediump int;\n#endif"));
+    }
+
+    #[test]
+    fn inlines_verified_shadow_uniform_initializers() {
+        let src = "uniform highp mat4 matWorld;\n\
+                   #ifdef SHADOWMAP\n\
+                   uniform highp mat4 ShadowMapViewProj;\n\
+                   highp mat4 ShadowMapWorldViewProj = ShadowMapViewProj * matWorld;\n\
+                   #endif\n\
+                   uniform highp vec3 ShadowColor;\n\
+                   highp vec3 ShadowColorInv = vec3(1.0,1.0,1.0) - ShadowColor;\n\
+                   void shadow(vec4 position) {\n\
+                   #ifdef SHADOWMAP\n\
+                   vShadowMapCoord = (ShadowMapWorldViewProj * vec4(position.xyz,1.0));\n\
+                   vShadowColor = 1.0 - getShadowDistanceFactor(position) * ShadowColorInv;\n\
+                   #endif\n\
+                   vShadowMapCoord = (ShadowMapWorldViewProj * vec4(position.xyz,1.0));\n\
+                   vShadowColor = 1.0 - factor * ShadowColorInv;\n\
+                   }\n";
+        let out = inline_legacy_shadow_uniform_initializers(src);
+        assert!(!out.contains("ShadowMapWorldViewProj"));
+        assert!(!out.contains("ShadowColorInv"));
+        assert!(out.contains("#ifdef SHADOWMAP\nuniform highp mat4 ShadowMapViewProj;\n\n#endif"));
+        assert_eq!(out.matches("(ShadowMapViewProj * matWorld)").count(), 2);
+        assert_eq!(out.matches("(vec3(1.0,1.0,1.0) - ShadowColor)").count(), 2);
+
+        // An additional use could modify a global, so it must not be rewritten.
+        let other = format!("{src}\nShadowColorInv = vec3(0.0);\n");
+        assert_eq!(inline_legacy_shadow_uniform_initializers(&other), other);
     }
 }
 
@@ -1571,7 +2003,10 @@ impl GLES for GLES2Native<'_> {
         let needs_patch = joined.contains("#extension")
             || needs_lod_patch
             || needs_texture_3d_patch
-            || needs_precision_inject;
+            || needs_precision_inject
+            || (joined
+                .contains("highp mat4 ShadowMapWorldViewProj = ShadowMapViewProj * matWorld;")
+                && joined.contains("highp vec3 ShadowColorInv = vec3(1.0,1.0,1.0) - ShadowColor;"));
 
         if !needs_patch {
             // No patching needed — pass through directly.

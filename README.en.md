@@ -218,6 +218,10 @@ Some changes in this fork are AI-assisted (Anthropic Claude). The commits involv
 
 <a href="https://github.com/Dearly-Not-Beloved" title="Dearly-Not-Beloved"><img src="https://github.com/Dearly-Not-Beloved.png?size=96" width="48" height="48" alt="Dearly-Not-Beloved"></a>
 
+**Issue reports and testing**
+
+Robert Junn Robillos (Inotia 2 compatibility reports)
+
 **AI collaborator** (Anthropic Claude, involved in some of this fork's changes)
 
 <a href="https://github.com/claude" title="Claude (AI)"><img src="https://github.com/claude.png?size=96" width="48" height="48" alt="Claude"></a>

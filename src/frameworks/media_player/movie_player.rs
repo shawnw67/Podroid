@@ -251,6 +251,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())dealloc {
+    // Drop any queued notifications for this player, so they can't be posted
+    // later with an object pointer that is no longer valid.
+    State::get(env)
+        .pending_notifications
+        .retain(|&(_, object, _)| object != this);
+
     let host = env.objc.borrow::<MPMoviePlayerControllerHostObject>(this);
     let (url, view) = (host.content_url, host.view);
     release(env, url);
@@ -387,7 +393,20 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())play {
     log!("[(MPMoviePlayerController*){:?} play]", this);
     if let Some(old) = env.framework_state.media_player.movie_player.active_player {
-        let _: () = msg![env; old stop];
+        if old == this {
+            // Some apps (like NOVA2) call `play` twice on the same player.
+            // Tear down any active playback without posting a notification,
+            // then release the active-player reference so it can be taken
+            // again below, without leaking the extra retain.
+            if State::get(env).playback.as_ref().is_some_and(|p| p.player == this) {
+                let playback = State::get(env).playback.take().unwrap();
+                finish_playback(env, playback, /* notify: */ false);
+            }
+            env.framework_state.media_player.movie_player.active_player = None;
+            release(env, this);
+        } else {
+            let _: () = msg![env; old stop];
+        }
     }
     assert!(env.framework_state.media_player.movie_player.active_player.is_none());
     // Movie player is retained by the runtime until it is stopped
@@ -420,7 +439,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     log!("[(MPMoviePlayerController*){:?} stop]", this);
     if State::get(env).playback.as_ref().is_some_and(|p| p.player == this) {
         let playback = State::get(env).playback.take().unwrap();
-        finish_playback(env, playback, /* notify: */ false);
+        finish_playback(env, playback, /* notify: */ true);
     }
     // Some applications (like NOVA2) may send 2 `stop` messages for each
     // 1 `play` message for the player. In that case, we want to release
@@ -826,11 +845,21 @@ fn finish_playback(env: &mut Environment, playback: Playback, notify: bool) {
         }
     }
     if notify {
-        State::get(env).pending_notifications.push_back((
-            MPMoviePlayerPlaybackDidFinishNotification,
-            playback.player,
-            Instant::now(),
-        ));
+        // Don't queue a duplicate notification for the same player.
+        let already_pending =
+            State::get(env)
+                .pending_notifications
+                .iter()
+                .any(|&(name, object, _)| {
+                    name == MPMoviePlayerPlaybackDidFinishNotification && object == playback.player
+                });
+        if !already_pending {
+            State::get(env).pending_notifications.push_back((
+                MPMoviePlayerPlaybackDidFinishNotification,
+                playback.player,
+                Instant::now(),
+            ));
+        }
     }
 }
 

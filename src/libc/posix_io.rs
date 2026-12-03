@@ -233,6 +233,41 @@ pub const LOCK_NB: FLockFlag = 4;
 #[allow(dead_code)]
 pub const LOCK_UN: FLockFlag = 8;
 
+/// Modern Combat 4 1.2.1 prefixes its bundle's absolute archive paths with
+/// `./` after changing the working directory to that bundle. On iOS these
+/// archives are read-only; retain normal relative path handling everywhere
+/// else and only retry files known to be present in the expected bundle.
+fn modern_combat_archive_path<'a>(path: &'a str, bundle: &str) -> Option<&'a str> {
+    let absolute = path.strip_prefix('.')?;
+    let rest = absolute.trim_start_matches('/');
+    let bundle = bundle.trim_start_matches('/');
+    let archive = rest.strip_prefix(bundle)?.strip_prefix("/data/")?;
+    matches!(
+        archive,
+        "DATA_1.dat" | "DATA_2.dat" | "DATA_3.dat" | "DATA_4.dat"
+    )
+    .then_some(absolute)
+}
+
+#[cfg(test)]
+#[test]
+fn modern_combat_archive_retry_is_limited_to_expected_paths() {
+    let bundle = "/var/mobile/Applications/test/ModernCombat4.app";
+    let archive = ".//var/mobile/Applications/test/ModernCombat4.app/data/DATA_4.dat";
+    assert_eq!(
+        modern_combat_archive_path(archive, bundle),
+        Some(&archive[1..])
+    );
+    for path in [
+        "/var/mobile/Applications/test/ModernCombat4.app/data/DATA_4.dat",
+        ".//var/mobile/Applications/other/ModernCombat4.app/data/DATA_4.dat",
+        ".//var/mobile/Applications/test/ModernCombat4.app/data/other.dat",
+        ".//var/mobile/Applications/test/ModernCombat4.app/data/DATA_4.dat/extra",
+    ] {
+        assert_eq!(modern_combat_archive_path(path, bundle), None);
+    }
+}
+
 fn open(env: &mut Environment, path: ConstPtr<u8>, flags: i32, _args: DotDotDot) -> FileDescriptor {
     // TODO: handle errno properly
     set_errno(env, 0);
@@ -311,10 +346,20 @@ pub fn open_direct(env: &mut Environment, path: ConstPtr<u8>, flags: i32) -> Fil
     if flags & O_NOFOLLOW != 0 {
         log!("Ignoring O_NOFOLLOW when opening {:?}", path_string);
     }
-    let res = match env
-        .fs
-        .open_with_options(GuestPath::new(&path_string), options)
+    let open_path = if path_string.starts_with(".//var/")
+        && flags & (O_ACCMODE | O_CREAT | O_TRUNC) == O_RDONLY
+        && env.bundle.bundle_identifier() == "com.gameloft.ModernCombat4"
+        && env.bundle.bundle_version() == "1.2.1"
+        && !env.fs.is_file(GuestPath::new(&path_string))
+        && env.fs.size(&env.bundle.executable_path()).ok() == Some(10_724_608)
     {
+        modern_combat_archive_path(&path_string, env.bundle.bundle_path().as_str())
+            .filter(|path| env.fs.is_file(GuestPath::new(path)))
+            .unwrap_or(&path_string)
+    } else {
+        &path_string
+    };
+    let res = match env.fs.open_with_options(GuestPath::new(open_path), options) {
         Ok(file) => {
             let host_object = PosixFileHostObject {
                 file,

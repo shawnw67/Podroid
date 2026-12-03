@@ -993,6 +993,23 @@ impl Fs {
         matches!(self.lookup_node(path), Some(FsNode::File { .. }))
     }
 
+    /// Returns the name of the bundled resource backing the file at `path`, or
+    /// `None` if the file is not resource-backed.
+    ///
+    /// Multiple guest paths can be aliases of one resource (for example,
+    /// `libstdc++.6.dylib` and `libstdc++.6.0.9.dylib`). The returned resource
+    /// name identifies the underlying file, so callers can avoid loading the
+    /// same resource more than once without keeping a separate alias table.
+    pub fn resource_name(&self, path: &GuestPath) -> Option<&str> {
+        match self.lookup_node(path)? {
+            FsNode::File {
+                location: FileLocation::ResourceFilePath(name),
+                ..
+            } => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
     /// Like [Path::is_dir] but for the guest dirsystem.
     pub fn is_dir(&self, path: &GuestPath) -> bool {
         matches!(self.lookup_node(path), Some(FsNode::Directory { .. }))
@@ -1459,5 +1476,40 @@ impl Fs {
             },
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod resource_name_tests {
+    use super::*;
+
+    fn fs_with_lib(lib: FsNode) -> Fs {
+        Fs {
+            root: FsNode::dir().with_child("usr", FsNode::dir().with_child("lib", lib)),
+            working_directory: GuestPathBuf::from("/".to_string()),
+            home_directory: GuestPathBuf::from("/".to_string()),
+            red_alert_bundle: None,
+        }
+    }
+
+    #[test]
+    fn aliases_share_one_resource_identity() {
+        let fs = fs_with_lib(
+            FsNode::dir()
+                .with_child(
+                    "libstdc++.6.dylib",
+                    FsNode::resource_file("/res/libstdc++.6.0.9.dylib".to_string()),
+                )
+                .with_child(
+                    "libstdc++.6.0.9.dylib",
+                    FsNode::resource_file("/res/libstdc++.6.0.9.dylib".to_string()),
+                ),
+        );
+
+        let alias = fs.resource_name(GuestPath::new("/usr/lib/libstdc++.6.dylib"));
+        let canonical = fs.resource_name(GuestPath::new("/usr/lib/libstdc++.6.0.9.dylib"));
+
+        assert_eq!(alias, Some("/res/libstdc++.6.0.9.dylib"));
+        assert_eq!(alias, canonical);
     }
 }

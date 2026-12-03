@@ -12,7 +12,7 @@ use crate::frameworks::foundation::ns_string::get_static_str;
 use crate::frameworks::foundation::{ns_string, NSInteger};
 use crate::msg_class;
 use crate::objc::{
-    autorelease, id, msg, objc_classes, todo_objc_setter, ClassExports, NSZonePtr,
+    autorelease, id, msg, nil, objc_classes, todo_objc_setter, ClassExports, NSZonePtr,
     TrivialHostObject,
 };
 use crate::window::{get_battery_status, BatteryState, DeviceFamily, DeviceOrientation};
@@ -48,6 +48,8 @@ const UIUserInterfaceIdiomPad: UIUserInterfaceIdiom = 1;
 pub struct State {
     current_device: Option<id>,
     is_generating_device_orientation_notifications: bool,
+    /// NSUUID* returned by `identifierForVendor`. Created once and cached.
+    identifier_for_vendor: id,
 }
 impl State {
     pub fn is_generating_device_orientation_notifications(&self) -> bool {
@@ -122,6 +124,24 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Aspen Simulator returns (null) here
     // A device unique identifier must be 40 characters long
     ns_string::get_static_str(env, "PomeHLEdevice..........................")
+}
+
+- (id)identifierForVendor { // NSUUID*
+    let existing = env.framework_state.uikit.ui_device.identifier_for_vendor;
+    if existing != nil {
+        return existing;
+    }
+
+    // A fixed, deterministic UUID so the value is stable across launches.
+    // Apps must not treat this as a real device identifier.
+    let uuid_str = ns_string::get_static_str(env, "00000000-0000-0000-0000-000000000001");
+    let uuid: id = msg_class![env; NSUUID alloc];
+    let uuid: id = msg![env; uuid initWithUUIDString:uuid_str];
+    crate::objc::retain(env, uuid);
+    env.framework_state.uikit.ui_device.identifier_for_vendor = uuid;
+
+    log_dbg!("[UIDevice identifierForVendor] -> fixed NSUUID");
+    uuid
 }
 
 - (bool)isMultitaskingSupported {

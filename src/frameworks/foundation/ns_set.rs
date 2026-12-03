@@ -54,6 +54,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, new)
 }
 
++ (id)setWithSet:(id)set { // NSSet *
+    let new: id = msg![env; this alloc];
+    let new: id = msg![env; new initWithSet:set];
+    autorelease(env, new)
+}
+
 + (id)setWithObject:(id)object {
     assert!(object != nil);
     let new: id = msg![env; this alloc];
@@ -175,6 +181,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+- (id)initWithSet:(id)set { // NSSet *
+    if set == nil {
+        env.objc.borrow_mut::<SetHostObject>(this).dict = Default::default();
+        return this;
+    }
+    let array: id = msg![env; set allObjects];
+    env.objc.borrow_mut::<SetHostObject>(this).dict = set_from_array(env, array);
+    this
+}
+
 - (id)initWithObjects:(ConstPtr<id>)objects count:(NSUInteger)count {
     env.objc.borrow_mut::<SetHostObject>(this).dict = set_from_c_array(env, objects, count);
     this
@@ -261,6 +277,16 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithArray:(id)array {
+    env.objc.borrow_mut::<SetHostObject>(this).dict = set_from_array(env, array);
+    this
+}
+
+- (id)initWithSet:(id)set { // NSSet *
+    if set == nil {
+        env.objc.borrow_mut::<SetHostObject>(this).dict = Default::default();
+        return this;
+    }
+    let array: id = msg![env; set allObjects];
     env.objc.borrow_mut::<SetHostObject>(this).dict = set_from_array(env, array);
     this
 }

@@ -1,0 +1,272 @@
+# 游戏适配记录
+
+以实际运行证据评级。L0 无法加载，L1 进程启动，L2 启动画面，
+L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定游玩且
+主要功能正常，L7 性能、画面、音频、存档等均达到预期。未验证写
+「未评级」。进入菜单不代表已完成适配。
+
+## 红色警戒 iPhone 1.7.0
+
+- 包名 `com.ea.candcra.row`，ARMv7，`cryptid=0`。IPA 解压成
+  `Red Alert.app` 后导入华为测试机，确认 `Info.plist`、可执行文件和
+  103,553,477 字节的 `data.vfs` 在位。
+- 本轮已验证到 L3。华为用现有签名 APK `v1.3.2-6-ga2f6eda3`
+  启动同一份解压游戏。正常启动时，客户机日志显示 `zh-Hans` 被
+  筛掉并回退为 `en`，截图确认主菜单为英文。
+- 对照仅加 `--preferred-languages=zh-Hans`，原 APK 日志确认收到
+  `zh-Hans`。截图确认主菜单、战役和遭遇战等按钮显示为简体中文。
+  这证明资源可用，未验证进入战役或实际操作。
+- 设备解锁后，导入目录曾因 IPA 中的目录权限为 0700 而无法遍历。
+  仅为这份测试副本补足读取和遍历权限后，游戏成功启动。
+- 资源表只列出英、法、意、德、西、日六种语言的 `.lproj`，但
+  `data.vfs` 内确有简体中文菜单和战役文本，可执行文件引用
+  `AppleLanguages` 与 `zh-Hans`。当前根因判断是
+  `NSLocale` 的目录筛选丢弃了中文，`NSUserDefaults` 因而把英文
+  作为 `AppleLanguages` 提供给游戏。
+- 工作区已有按包名、版本和资源大小验证的修复，保留既有回退。
+  上一轮在干净构建目录运行的 Rust 单元测试为 307 项通过、1 项跳过。
+- RA-001 初稿：CodeBuddy CLI 2.188.1 在隔离的公开源码快照中
+  修改了语言筛选，报告其临时逻辑测试 11 项通过，未编译完整项目。
+  Codex 审查为 REVISE。候选漏校验 `1.7.0`，还接收了未经实机
+  验证的其他中文标签，且会在不需要中文时额外读取文件元数据。
+- RA-001-R1：CodeBuddy 补上版本校验和精确 `zh-Hans` 匹配。
+  隔离副本通过格式检查，临时 Rust 匹配用例报告 10 项通过。
+  Codex 独立比对差异，并采用该判断，简化了额外常量和日志。
+  RA-001 简体中文主菜单修复验收为 PASS，游戏兼容性评级仍是 L3。
+- 本地验证：最终代码格式检查通过，Rust 单元测试 307 项通过、
+  1 项跳过。独立 Android APK 构建成功，包名为
+  `org.pomehle.android.hyperhlesync`，未打包 IPA。Gradle 首次打包
+  误取旧目录中的原生库，已用新库重打包。APK 验证签名通过，
+  解包的 `libPomeHLE.so` 与本次编译产物逐字节一致。
+- 2026-12-03 华为 SUP-AL90a 验收：安装独立测试 APK 后，将已解压的
+  游戏复制到测试版库。经启动器的快捷方式入口走统一启动方法，
+  未传 `--preferred-languages`。运行日志显示系统偏好为
+  `["zh-Hans"]`，截图确认主菜单显示「战役」「遭遇战」「选项」。
+- 仍待用户验证实际战役、画面、音频、触控与存档。其他语言在修复
+  版上未复测。
+- RA-002 音频排查：用户在华为报告多处有杂音。运行日志确认旧版
+  AudioQueue 兼容逻辑将音乐队列固定为 44.1 kHz 双声道 PCM。
+  从同一份已解压 `.app` 检查到 3 首 MP3 是 44.1 kHz，
+  `JapanCombat2Triumphal.mp3` 是 48 kHz。固定采样率会让该曲目
+  播放偏慢、音调偏低。97 个 FX WAV 样本均为 11.025 kHz、
+  8 位单声道，不能用上述音乐采样率差异解释全部反馈。
+- 华为现有日志未报告解码失败，现场读取的 Android 混音欠载计数
+  为零。游戏 AudioQueue 自身的断流重启只写调试日志，仍需在杂音
+  出现时区分音乐和音效，并核对队列重启与实际送出的音频样本。
+
+## 剩余游戏适配批次 B01
+
+2026-12-03。目标 L6 以上。基线使用华为 SUP-AL90a 上的独立测试版
+`org.pomehle.android.hyperhlesync`（`v1.3.2-7-gb7e0f056`）。通过启动器的
+快捷方式入口打开解压后的 `.app`。实机触控和按键由用户操作。五个
+候选文件均包含 `cryptid=0` 的受支持 ARM 切片。
+
+| 游戏 | 本地版本 | 切片 | 真机实测评级 / macOS 验证 | 当前任务 |
+| --- | --- | --- | --- | --- |
+| Driver | 1.1.1 | ARMv6 | 真机 **L2**（片头视频正常出画面，无崩溃） | 待真机点 Skip 验证主菜单及游玩 |
+| Dungeon Hunter 2 | 1.0.0（repack） | ARMv6、ARMv7 | 真机 **L2**（播完片头，清晰中文标题「触摸屏幕继续」，无崩溃） | 待真机触控进菜单/关卡（注：2 个着色器 `P0001`） |
+| N.O.V.A. 3 | 1.0.5 | ARMv7 | 真机 **L5**（用户确认进入关卡并能操作） | 待验证存档和长期稳定性（注：1 个着色器 `P0001`） |
+| Modern Combat 4 | 1.2.1 | ARMv7 | 真机 **L4**（进入战役，红色线框后崩溃） | 调查资源路径、着色器错误和空指针 |
+| 艾诺迪亚 3 | 1.4.6 | ARMv7、ARM64 | 真机 **L5**（战斗移动、攻击及存档读取正常） | 待验证其他玩法和长期稳定性 |
+| Sacred Odyssey | 1.0.0 | ARMv7 | 真机 **L2**（0 着色器错误，清晰中文标题「触摸以继续」，无崩溃） | 待真机触控进菜单/关卡 |
+| 9mm | 1.0.3 | ARMv7 | 真机 **L2**（播完片头，清晰中文标题「触摸屏幕继续」，无崩溃） | 待真机触控进菜单/关卡（注：1 个着色器 `P0001`） |
+
+- COMPAT-B01 PASS。CodeBuddy CLI 2.188.1 在隔离副本制作只读日志摘要，
+  用三组模拟输入检查正常情况、未解析符号和明确崩溃。Lead 复核脚本，
+  并用华为实际的 Driver 和艾诺迪亚 3 日志核对了输出。截图另行验收。
+- 导入副本需允许应用读取。在华为上通过 ADB 导入时，ZIP 内原始 0700
+  目录仅增加组权限仍会导致 `Could not read Info.plist: Permission denied`。
+  仅对独立测试版中的新 `.app` 副本 `chmod -R a+rX` 后可正常读取。
+- DH2-001。Android 解压报 `file005625.dat: Inconsistent information`。
+  对本地源 IPA 的 11,336 个 ZIP 条目逐一读取发现 43 个错误，包含 CRC
+  不匹配、无效压缩块和损坏的本地文件头。完整包到位后先校验再导入。
+- INOTIA3-001。客体依赖 `/usr/lib/libc++.1.dylib` 和
+  `/usr/lib/libstdc++.6.dylib`。PomeHLE 增补版本化 GNU 库，随后按
+  两个安装名重复加载同一资源及同一地址 `0x3748a000`，触发
+  `src/mem.rs:888 AddressUnavailable`。CodeBuddy 初版按底层资源去重。
+  Lead 审查为 REVISE，要求初始化依赖也能解析被去重的别名。
+- OBJC-001。两款游戏均触发 `src/objc/objects.rs:283`。Lead 独立解析
+  `__objc_classlist`，N.O.V.A. 3 的第 29、49 项和 Modern Combat 4 的
+  第 30、50 项分别重复了同一个 `GLLiveUtil` 类指针（从 0 起算）。修复
+  范围是同一 Mach-O 内重复的地址，类名相同的不同对象仍按原规则处理。
+- DRIVER-001 INVESTIGATE。日志显示 `render00.m4v` 开始播放并结束。
+  素材检查为 480×320 H.264，视频 63.764 秒、AAC 64.555 秒。启动后
+  12 秒截图为黑底和 Skip，播放结束后仍为黑底。后续须区分开场渲染和
+  切换主菜单两段行为，拿到触控与实际游玩证据后再提高评级。
+  用户在华为点 Skip 后仍黑屏，同次日志已有 `stop` 和
+  `Movie playback finished`。备用 GLES1-on-GL2 在本机 EGL 上无法
+  建立上下文，未获得另一渲染路径的对照画面。
+
+### B01 第一轮修复和复测
+
+- INOTIA3-001-R1 PASS。保留底层库资源的首个加载名，初始化排序按
+  相同资源身份解析别名。Lead 复核完整 Rust crate，四个相关回归用例
+  通过。华为日志确认 GNU C++ 只加载一次，且在游戏初始化前完成。
+- OBJC-001 PASS。只跳过同一镜像里指向相同描述符的重复项，保留
+  已登记对象的唯一性检查。实机两款 Gameloft 游戏均越过原崩溃点，
+  日志展现 `CPU emulation begins now.`。
+- 验证工具：Rust 311 项通过、1 项跳过，格式检查通过。先在临时目录
+  运行生成的测试二进制，避免回环网络和根目录日志写权限影响结果。
+  Android APK 与新编译 SO 逐字节核对，签名校验后安装华为，显示
+  `Success`。红警由正常入口再次进入简体中文主菜单，维持 L3。
+- INOTIA3-002。艾诺迪亚 3 已到客体初始化（至少 L1），下一崩溃为
+  `NSBundle pathForResource:ofType:inDirectory:forLocalization:`
+  未实现。CodeBuddy 负责补齐通用资源查找。
+- NOVA3-002。N.O.V.A. 3 进入应用启动并创建 GLES 2 上下文（至少
+  L1）。PC `0x35d31c` 解引用空地址，上游读出的 `0x7a4948` 是
+  `_EAAccessoryDidConnectNotification` 的未链接槽。CodeBuddy 补齐
+  ExternalAccessory 三项公开通知常量，待实机复测。
+- MC4-001 PASS（实机验证）。`adapt_legacy_gnu_string_copy_constructor` 在华为上生效，日志确认越过静态初始化并进入 `didFinishLsdsaunchingNotificationReceived`。下一步在 `src/libc/sysctl.rs:176` 触发 `Unknown sysctl parameter (6, 4)`。
+- MC4-002 PASS（待实机复测）。CodeBuddy 在 `src/libc/sysctl.rs` 补齐 `CTL_HW / HW_BYTEORDER (6, 4)`（`hw.byteorder = 1234`）及单元测试，Lead 独立审查通过。
+- DRIVER-001-INV / DRIVER-001 PASS（待实机复测）。CodeBuddy 分析 `Driver` 二进制确认 `-[HeadBandClass LoadAndPlayMovie:]` 仅在 `MPMoviePlayerPlaybackDidFinishNotification` 回调中清零 `isMoviePlaying`（`0x377620`），而 Skip 调用 `[mMoviePlayer stop]` 时 `movie_player.rs` 传入 `notify: false` 导致 `_PlayRender` 线程在 `sleep(1)` 永久挂起。CodeBuddy 已修改 `src/frameworks/media_player/movie_player.rs`：`-stop` 停止活跃播放时投递结束通知、`-play` 重入同一 player 时不误发通知（兼容 NOVA2）、`-dealloc` 清理待发通知队列防悬垂指针，Lead 独立审查通过。
+- DH2-001 UNBLOCKED & DH2-002 PASS（待实机复测）。`DungeonHunter2_v1.0.0_armv6+armv7_repack.ipa` 校验 11,352 项 0 错误，`cryptid=0`，已解压至华为 `DungeonHunter2.app`。基线运行显示已进入 GLES2 绘制，随后在 Gameloft 开场视频处因缺失 `-[UIViewController presentMoviePlayerViewControllerAnimated:]` 崩溃。CodeBuddy 已在 `src/frameworks/uikit/ui_view_controller.rs` 补齐该通用方法并处理 `shouldAutoplay`，Lead 独立审查通过。
+- INOTIA3-002 PASS（实机验证）& INOTIA3-003 PASS（待实机复测）。艾诺迪亚 3 越过 `NSBundle` 查找并完成 GLES1 首帧绘制，随后在 `src/frameworks/foundation/ns_string.rs:132` 因非法 UTF-8 字节 `"zh-s\xff"` 触发 `.unwrap()` panic。CodeBuddy 将 `StringHostObject::decode` 改为返回 `Option` 并在 4 处 `initWith...:` 调用方失败时 `release` 后返回 `nil`（符合真实 iOS 行为），Lead 独立审查通过。
+- NOVA3-002 PASS（实机验证）& NOVA3-003 PASS（待实机复测）。N.O.V.A. 3 越过通知常量后在启动阶段调用 `[EAAccessoryManager sharedAccessoryManager]` 崩溃。CodeBuddy 在 `src/frameworks/external_accessory.rs` 与 `src/frameworks.rs` 实现 `EAAccessoryManager` 单例（`connectedAccessories` 返回空数组）与 `EAAccessory` 类，Lead 清理未用导入和多余 `retain` 后审查通过。
+- Sacred Odyssey（`KnightOdysseyFull.app`，`com.gameloft.KnightOdysseyFullEU` v1.0.0，ARMv7，`cryptid=0`）。`unzip -t` 9,466 项 0 错误，已解压至华为设备。现有测试版 APK 基线运行 15 秒无崩溃，完成 GLES2 3D 索引绘制（`glDrawElements count=1512`），日志有 `ProfileCOMMON_emul_{VS,FS}.glsl` 不存在警告，待实机目视画面与触控评级。
+- 9MM-001 & 9MM-002 PASS（待实机复测）。`9mm_v1.0.3_armv7.ipa`（`com.gameloft.9mm` v1.0.3，ARMv7，`cryptid=0`）校验 206 项 0 错误，已解压至华为 `a9mm.app`。基线运行在 `sysctl(len=6)` 返回 -1 后于 `_strcpy` 触发空指针（`PC=0x3f4ad0, LR=0x106fe9`）。CodeBuddy 反汇编确认 `+[AppController getMacAddress]` 查询 `{CTL_NET(4), PF_ROUTE(17), 0, AF_LINK(18), NET_RT_IFLIST(3), if_nametoindex("en0")}` 失败后返回 `nil`，调用方未判空直接 `strcpy`。CodeBuddy 已在 `src/libc/sysctl.rs` 按 32 位 Darwin 标准布局实现 `if_msghdr`（`0x70`）+ `sockaddr_dl`（`0x14`）虚拟链路记录及单元测试，Lead 独立审查通过。
+- B01 macOS 快速闭环（第 2–5 轮）：按用户建议先在 macOS 本地编译试跑并连续剥离多层启动/API 崩溃：
+  - `MC4-003` / `MC4-004` / `MC4-005` PASS：在 `src/libc/sysctl.rs` 补齐 Darwin `CTL_HW` 剩余标准项（`HW_MACHINE_ARCH(12)`、`HW_L2SETTINGS(19)`、`HW_L2CACHESIZE(20)` 等）与 `CTL_KERN / KERN_BOOTTIME(1, 21)` 32 位 `timeval`；`MC4-006` PASS：在 `src/libc/arpa/inet.rs` 按 POSIX 规范修复 `inet_pton` 对非 IP 字符串返回 `0`（并支持 `AF_INET6`）而非 `.unwrap()` panic。Modern Combat 4 在 macOS 首次进入 GLES2 并存活 15 秒。
+  - `NOVA3-004` PASS：在 `src/frameworks/uikit/ui_application.rs` 补齐 `-[UIApplication enabledRemoteNotificationTypes]` 返回 `0`。N.O.V.A. 3 在 macOS 存活 15 秒。
+  - `9MM-003` PASS：在 `src/frameworks/foundation/ns_set.rs` 补齐 `+[NSSet setWithSet:]` 与 `initWithSet:`。9mm 在 macOS 播完片头并进入 GLES2 绘制，存活 15 秒。
+  - `INOTIA3-004` / `INOTIA3-005` / `INOTIA3-006` / `INOTIA3-007` PASS：依次修复 `-[NSString initWithString:nil]` 防宿主 panic、`-[UIDevice identifierForVendor]` 返回稳定 `NSUUID`、`class_getMethodImplementation`/`class_replaceMethod` 复用 `imp_to_guest_ptr` 支持宿主 IMP、以及在 `src/frameworks/foundation/ns_http_cookie_storage.rs` + `src/frameworks/foundation.rs` 导出全部 13 个标准 `_NSHTTPCookie*` 常量（同时消除 DH2/SO/9mm 的未链接符号）。艾诺迪亚 3 在 macOS 存活 15 秒。
+  - `GLES2-SHADER-001` PASS：在 `src/gles/gles2_glsl.rs` 将桌面 GLSL 1.20 `#if/#elif` 条件中的 `GL_ES`/`GL_FRAGMENT_PRECISION_HIGH` 替换为 `1`（NOVA3 macOS 着色器编译报错由 17 降至 0）；在 `src/gles/gles2_native.rs` 调整顶部预处理指令与注入 `precision` 的顺序，避免条件 `#extension` 落在非预处理语句后导致 Android 严格驱动报错（DH2 Shader 26）。
+- 2026-12-03 华为 `SUP-AL90a` 实机验证（`org.pomehle.android.hyperhlesync`，`libPomeHLE.so` SHA-256 `60785fae…b5b4f` 三方核对一致）：
+  - **5 款无崩溃达 L2**：`Dungeon Hunter 2`、`N.O.V.A. 3`、`9mm`、`Sacred Odyssey` 均完整渲染出标题画面（其中 DH2/9mm/SO 均显示中文「触摸屏幕继续」），`Driver` 开场视频 `render00.m4v` 正常出画面（不再黑屏）。注：DH2（2 个）、NOVA3（1 个）、9mm（1 个）仍有 `P0001: Extension directive must occur before any non-preprocessor tokens` 警告，不影响标题画面，进入 3D 关卡前需关注。
+  - **2 款出启动画面后触发深层 API 缺口并已在 macOS 加长验证清零**：
+    - `INOTIA3-008` PASS：华为显示森林「Now Loading…」后报 `NSHTTPCookie cookieWithProperties:` 未实现。CodeBuddy 在 `src/frameworks/foundation/ns_http_cookie_storage.rs` 补齐 `NSHTTPCookie` 类实现；macOS 复测 **30 秒零 panic**。
+    - `MC4-007` PASS：华为显示 Gameloft Logo 后报 `NSLocale displayNameForKey:value:` 未实现。CodeBuddy 在 `src/frameworks/foundation/ns_locale.rs` 实现该方法。
+    - `MC4-008` PASS：macOS 30 秒复测暴露 `std::basic_stringstream::C1` 同样受旧版 GNU `libstdc++` ARM32 ABI 返回值问题影响（破坏 `r0` 致 `ostream&` 为 `0x8`）。将 `src/mach_o.rs` 单函数补丁推广为 `adapt_legacy_gnu_cxx_ctors_dtors`，统一桥接内置 GNU `libstdc++` 的 654 个非栈传参 `C1/C2/D1/D2` 符号。
+    - `MC4-009` PASS：macOS 40 秒复测暴露 39.3 秒时缺失 `_fabsf`，在 `src/libc/math.rs` 补齐 `fabsf`。macOS 复测 **45 秒零 panic**，播完片头并提交 `glDrawArrays` 与 `glDrawElements`。
+- 2026-12-03 华为 `SUP-AL90a` 第二轮验证（`libPomeHLE.so` SHA-256 `8e92706f…88409`）：
+  - `INOTIA3-009` PASS：艾诺迪亚 3 已在真机完整渲染出标题画面（「THE CHRONICLES OF INOTIA III — Touch to Start — V.1.4.6」），随后 `UITouch` 调用 `NSObject` 协议方法 `-self` 触发未实现。已在 `src/frameworks/foundation/ns_object.rs` 补齐 `+[NSObject self]` 与 `-[NSObject self]`。
+  - `MC4-010` PASS：Modern Combat 4 复现 `0x1` 空页访问（`LR=0x1b157`），根因定位为 `src/frameworks/foundation/ns_string.rs` 的 `writeToFile:atomically:encoding:error:` 在成功时违规写 `*error = nil`（违反 Cocoa 仅在失败时写 `NSError**` 的契约）。已修复为仅在 `!success && !error.is_null()` 时写入 `*error`。
+- 最新全量本地验证：`dev-scripts/format.sh --check` PASS；干净缓存 `cargo clippy -- --deny warnings` PASS；`cargo test --lib` **320 passed, 0 failed, 1 ignored**。待用户确认构建新版测试 APK 安装华为以复测全部 7 款游戏进主菜单（L3）与实际关卡（L4–L6）。
+
+### 2026-12-03 继续验收
+
+- Lead 审查先前 C++ 返回值适配时发现 `std::ctype<char>` 构造函数
+  使用栈参数，而旧包装会改变参数位置。将桥接范围由按名称泛匹配的
+  654 个符号收窄到已核实参数位于寄存器的 6 个字符串和字符串流
+  构造函数。其余构造函数的 ARM32 返回值兼容性仍待按实际证据处理。
+- 320 个 Rust 测试通过，1 个跳过，格式检查通过。按用户对本轮构建
+  和安装的授权安装独立测试 APK。APK SHA-256 为
+  `255405d22a2c17d71e59d34b6a109acc8090f6dcad350a81293fac6fe08bdddb`，
+  APK 内原生库与本次编译产物逐字节一致。
+- 华为实测 Modern Combat 4 已显示中文主菜单，运行日志无 panic，
+  用户操作进入战役后画面出现红色线框，随后空地址访问崩溃。日志
+  `/private/tmp/pomehle-game-batch.3Z7wt7/mc4-gameplay.log` 记录多个
+  `P0001` 和 `S0012` 着色器编译错误，以及线程 2 的 `PC=0x1f7c48`
+  空指针。`.//var/mobile/.../ModernCombat4.app/data/DATA_*.dat` 的
+  相对路径访问反复失败，但手机上的四个文件均存在且大小与 IPA 一致。
+  需确认游戏工作目录和真实 iOS 路径行为后定位，不能直接改变所有
+  POSIX 相对路径的语义。着色器错误与崩溃的因果关系尚未确定。
+- MC4 诊断版证实工作目录为游戏包，`.//var/...` 被按相对路径
+  处理。针对包名、版本、可执行文件大小和四个已存在的只读资源包
+  增加限定重试，等待实机验证。其余路径沿用正常 POSIX 语义。
+- 诊断版采集了驱动收到的 shader 63 和 shader 39。前者的条件扩展
+  指令落在精度声明之后，后者的两个全局初始化表达式依赖 uniform。
+  已修正前导条件块处理，并仅对匹配已采集声明和读取方式的表达式
+  做替换。324 个 Rust 测试通过、1 个跳过，格式检查通过。修复版
+  APK SHA-256 `6dbecb86d214d5531dc84317710f8fb2db4a1ae48ea0242270155dcfaf6ae07d`
+  已安装华为，关卡表现和其他 shader 变体仍待复测。
+- 独立审查提醒：如果条件分支内部含 precision，且后续条件块包含
+  extension，两者同时启用时仍可能触发 `P0001`。当前调整仅针对已
+  捕获的 shader 验证，不能视作解决了所有指令顺序变体。
+- 用户反馈 MC4 修复版画面正常，音频异常。旧关卡日志表明游戏使用
+  Audio Unit，具体声音症状及修复版日志仍待采集。华为无线调试曾
+  显示 offline，不能据旧版日志判断当前音频问题的根因。
+- 华为实测艾诺迪亚 3 用户选择新存档后进入战斗，用户确认移动和
+  攻击正常，也确认存档和读取正常，截图及日志已记录。其他玩法和
+  长期运行待验证。
+- 华为实测 N.O.V.A. 3 进入战役，用户确认移动和射击操作正常，
+  截图显示三维场景。运行日志未发现 panic，仍有一处 `P0001`
+  着色器错误。存档及长期稳定性待验证。
+
+### 2026-12-03 GLES2-SHADER-002
+
+- 复核 GLES2-SHADER-001 留下的风险：条件分支内声明 precision、后面
+  另有一个 `#if ... #extension ... #endif` 块时，precision 仍会排在
+  extension 之前，严格驱动照样报 `P0001`。`#else/#elif` 分支保持原
+  布局，避免把声明移出分支后改变实际生效的 precision。
+- 改为两段式发射：第一段输出完整指令结构（含条件块里的 `#extension`），
+  第二段按原 guard 输出 precision。新增用例
+  `hoists_extension_past_conditional_precision`。
+- 本地验证：着色器用例 13 项、`cargo test --lib` **325 通过 / 1 跳过**、
+  `cargo clippy --lib -- --deny warnings` 与 `cargo fmt --check` 通过。
+  真机未复测，华为当时无线调试端口未开（`No route to host`）。
+- 仓库改名后本地构建脚本缓存会内嵌旧 `CARGO_MANIFEST_DIR`，
+  导致 `cc`/`cmake` 仍指向旧路径；处理方式见 AGENTS.md。
+
+### 2026-12-03 GLES2-SHADER-003（P0001 收尾）
+
+- 真机复测发现 DH2 仍剩 1 个 P0001：shader5 里游戏自己在 body 中部
+  （`#if TEXTURE_TYPE==TEXTURE_3D / #if GL_ES` 内）写了 `#extension
+  GL_OES_texture_3D`，被提升的 `precision highp float/int` 排到了它之前。
+- 新增 `extract_body_extensions`：把 rest 中纯 `#if/#ifdef/#ifndef` 链内的
+  `#extension` 连同 guard 提升到 precision 之前；含 `#else/#elif` 的分支
+  保守不动（静态无法确定激活分支，且多为非 GLES 分支会被预处理器跳过）。
+- 给 `glCompileShader` 加了失败时 dump 处理后源码（带行号）的诊断，
+  这次就是靠它一眼看到第 28 行的游戏自带 extension。
+- 华为真机（SUP-AL90a，hyperhlesync 测试包）复测 P0001 全部清零：
+  DH2 2→0、9mm 1→0、NOVA.3 1→0、MC4 1→0、Driver 1→0、RR2 1→0，
+  均无真实 panic，画面正常（DH2/NOVA.3 标题、9mm 剧情、MC4 进任务载入）。
+
+### 2026-12-03 AUDIO-PREBUFFER-001（MC4 音频断续）
+
+- 用户反馈 MC4 音频一卡一卡断断续续。诊断（新增一次性 render 日志）：
+  rate=44100=hw_rate（**排除采样率**），游戏自设 `max_slice=1024`，
+  run loop 间隔 5–16ms，单次补帧跟得上 elapsed。
+- 根因：音频由主线程 run loop 驱动（`ns_run_loop.rs`），每次只补 1 个
+  buffer，队列余量仅 10–30ms；MC4 主循环卡顿（加载/战斗）时队列播空
+  underrun → 停播 → 等下一轮才恢复，表现为断续。
+- 修复：`render_audio_unit` 增加预缓冲——按 `AL_BUFFERS_QUEUED` 深度，
+  每轮补到目标 6 个 buffer（首个仍按 elapsed 追时间，后续按 max_slice）。
+  单次 callback 仍 ≤ max_slice/2048（Ace Combat Xi 的 2048 约束不受影响，
+  只改 buffer 个数不改单个大小）。`last_render_time`/`is_running_handler`
+  只在循环后写回一次，避免 still_rendering 的 dispose 检测误判。
+- 真机验证：队列从 0 一次补到 6，稳态维持 ~5 个（约 116ms 余量），
+  真实 panic=0。326 单测、clippy --deny warnings、cargo fmt 全通过。
+- 代价：引入约 116ms 音频延迟（对音乐无感，枪声等音效略有延迟）。
+  若某游戏延迟敏感可把 PREBUFFER_TARGET 调小。其余游戏回归待复测。
+
+### 2026-12-03 AUDIO-PREBUFFER-002（预缓冲引入的崩溃回归）
+
+- 现象：带预缓冲的包跑起来后崩溃退出。日志定位到
+  `audio_unit.rs:1588 assert_eq!(GetError(), 0)`，值为 40961
+  （`0xA001 = AL_INVALID_NAME`），发生在稳态 `queued=3 produce=3` 之后。
+- 根因：预缓冲循环内每轮结束都 `DeleteBuffers(al_buffers)`，被删掉的句柄
+  仍留在 `al_buffers` 池里；第二轮 `pop()` 出来交给 `alBufferData` 即报
+  AL_INVALID_NAME。原始单次渲染不受影响，因为函数随即返回、池子不再被读。
+- 修复：循环内只 `pop()` 复用或 `GenBuffers` 新建，不再删除；
+  循环结束后统一 `DeleteBuffers` 剩余项并 `clear()`（放在独立作用域里重新
+  `make_al_context_current`，否则 `at_state` 的前部借用会与循环内的
+  `mach_absolute_time`/`call_render_notifies` 等可变借用冲突，报 E0499）。
+- 真机验证（hyperhlesync 测试包）：MC4 主菜单 → 战役 → 任务1 载入 → 战斗
+  内连续运行 75 秒以上，真实 panic=0；队列稳态 4–5 个，掉到 4 时
+  `produce=2` 补回；画面、HUD、字幕、中文均正常渲染。
+
+### 2026-12-03 NSFM-001（Inotia 2 启动即崩：fileSystemAttributesAtPath:）
+
+- 现象：Inotia 2 启动到 AudioSession 初始化之后立刻 panic：
+  `Object 0x3001e1f0 (class "NSFileManager") does not respond to selector
+  "fileSystemAttributesAtPath:"`（`objc/messages.rs:244`）。
+- 原因：`fileSystemAttributesAtPath:` 是 iPhone OS 2.0 就废弃的 API，
+  PomeHLE 的 NSFileManager 只实现了 `attributesOfFileSystemForPath:error:`，
+  没补这个旧式写法。老 Com2uS/Cocos 游戏常用它查剩余磁盘空间来决定能否存档。
+- 修复：新增 selector，内部直接转发到
+  `attributesOfFileSystemForPath:error:`（后者本来就不失败，返回
+  NSFileSystemSize/NSFileSystemFreeSize）。
+- 真机验证（hyperhlesync 测试包）：启动 30 秒左右进标题
+  「The Chronicles of Inotia: A Wanderer of Luone / TOUCH TO START」，
+  点击进主菜单（STORY MODE / MATCH UP MODE / RANKING / SETTINGS / HELP），
+  再进 STORY MODE 的 CONTINUE / NEW GAME 子菜单，全程 panic=0。
+  日志中可见转发命中：`attributesOfFileSystemForPath:error:` 的 log_once 被打印。
+- 备注：启动前约 30 秒是黑屏（此期间在跑广告 SDK/存档检查），标题画面随后出现，
+  不是崩溃。
+
+### 待验证
+
+- 真机试听 MC4 音频是否还断续（机制上余量已从 ~20ms 提到 ~116ms）。
+- 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。
+- 各游戏 L3 关卡存档可恢复（本次重启测试已清过应用数据）。
+- 前台视频 `MC4 调试记录.mov`。

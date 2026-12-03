@@ -330,6 +330,35 @@ fn generate_binary_load_order(graph: &[BinaryDependencyNode]) -> Result<Vec<usiz
     Ok(sorted_indices)
 }
 
+/// Resolve dependency aliases to the loaded image for initializer ordering.
+fn binary_dependency_graph<'resource>(
+    bins: &[mach_o::MachO],
+    resource_name: impl Fn(&str) -> Option<&'resource str>,
+) -> Vec<BinaryDependencyNode> {
+    let mut resource_to_bin = HashMap::new();
+    for bin in bins.iter().skip(1) {
+        if let Some(resource) = resource_name(&format!("/usr/lib/{}", bin.name)) {
+            resource_to_bin.insert(resource, bin.name.as_str());
+        }
+    }
+
+    bins.iter()
+        .map(|bin| BinaryDependencyNode {
+            name: bin.name.clone(),
+            dependencies: bin
+                .dynamic_libraries
+                .iter()
+                .map(|dependency| {
+                    resource_name(dependency)
+                        .and_then(|resource| resource_to_bin.get(resource).copied())
+                        .unwrap_or(dependency)
+                        .to_owned()
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// Enforces the one (real) Environment limit. See
 /// [Environment::with_yielder] for why this is needed.
 static ENVIRONMENT_INSTANCE_EXISTS: std::sync::atomic::AtomicBool =
@@ -553,11 +582,21 @@ impl Environment {
         }
 
         let mut dylibs = Vec::new();
+        // Several guest paths may alias one bundled resource (see Fs::new()).
+        // Load each resource once, keeping the first path in load order.
+        let mut loaded_resources: HashSet<&str> = HashSet::new();
         for dylib in &dylib_paths {
             // There are some Free Software libraries bundled with PomeHLE and
             // exposed via the guest file system (see Fs::new()).
             let dylib_path = fs::GuestPath::new(dylib);
             if fs.is_file(dylib_path) {
+                if fs
+                    .resource_name(dylib_path)
+                    .is_some_and(|resource| !loaded_resources.insert(resource))
+                {
+                    log_dbg!("Skipping duplicate bundled dylib \"{}\"", dylib);
+                    continue;
+                }
                 // We use hardcoded slide values for libgcc and libstdc++
                 // based on base addresses of those dylibs prior to iOS 3.1
                 // TODO: implement some kind of ASLR instead of hardcoding
@@ -620,6 +659,11 @@ impl Environment {
 
         log_dbg!("Address of start function: {:?}", entry_point_addr);
 
+        // The ABI adapter allocates guest memory after all fixed-address
+        // images have been mapped, before the linker takes symbol addresses.
+        for dylib in &mut dylibs {
+            dylib.adapt_legacy_gnu_cxx_ctors_dtors(&mut mem);
+        }
         let mut bins = dylibs;
         bins.insert(0, executable);
 
@@ -2140,15 +2184,9 @@ impl Environment {
     }
 
     fn get_sorted_bin_indices(&self) -> Result<Vec<usize>, String> {
-        let dylib_graph: Vec<BinaryDependencyNode> = self
-            .bins
-            .iter()
-            .map(|bin| BinaryDependencyNode {
-                name: bin.name.clone(),
-                dependencies: bin.dynamic_libraries.clone(),
-            })
-            .collect();
-
+        let dylib_graph = binary_dependency_graph(&self.bins, |path| {
+            self.fs.resource_name(fs::GuestPath::new(path))
+        });
         generate_binary_load_order(&dylib_graph)
     }
 
@@ -2490,5 +2528,57 @@ mod dylib_sorting_tests {
             result.is_err(),
             "Sort should detect self-dependency as a cycle and return an error"
         );
+    }
+
+    fn fake_bin(name: &str, dependencies: &[&str]) -> mach_o::MachO {
+        mach_o::MachO {
+            name: name.to_string(),
+            dynamic_libraries: dependencies.iter().map(|s| s.to_string()).collect(),
+            sections: Vec::new(),
+            exported_symbols: HashMap::new(),
+            external_symbols: HashMap::new(),
+            external_relocations: Vec::new(),
+            entry_point_pc: None,
+            entry_point_is_main: false,
+            last_segment_end: 0,
+            text_base: 0,
+        }
+    }
+
+    /// The loader kept `libstdc++.6.0.9.dylib` and skipped the
+    /// `libstdc++.6.dylib` alias, but the dependent still names the skipped
+    /// alias in its LC_LOAD commands. The dependency edge must be remapped to
+    /// the loaded image so the dependent's initializer runs after it.
+    #[test]
+    fn alias_dependency_edge_uses_loaded_bin() {
+        let bins = vec![
+            fake_bin(
+                "App",
+                &["/usr/lib/libstdc++.6.dylib", "/usr/lib/libSystem.B.dylib"],
+            ),
+            fake_bin("libstdc++.6.0.9.dylib", &["/usr/lib/libgcc_s.1.dylib"]),
+            fake_bin("libgcc_s.1.dylib", &[]),
+        ];
+        let resource_name = |path: &str| match path {
+            "/usr/lib/libstdc++.6.dylib" | "/usr/lib/libstdc++.6.0.9.dylib" => {
+                Some("/res/libstdc++.6.0.9.dylib")
+            }
+            "/usr/lib/libgcc_s.1.dylib" => Some("/res/libgcc_s.1.dylib"),
+            _ => None,
+        };
+
+        let graph = binary_dependency_graph(&bins, resource_name);
+        let sorted = generate_binary_load_order(&graph).unwrap();
+        let position = |name: &str| {
+            sorted
+                .iter()
+                .position(|&index| graph[index].name == name)
+                .unwrap()
+        };
+
+        // `libSystem.B.dylib` is not bundled and passes through unchanged, so
+        // the fallback path leaves it out of the sort.
+        assert!(position("libgcc_s.1.dylib") < position("libstdc++.6.0.9.dylib"));
+        assert!(position("libstdc++.6.0.9.dylib") < position("App"));
     }
 }

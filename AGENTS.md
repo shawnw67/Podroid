@@ -2,17 +2,32 @@
 
 This is **PomeHLE**, an unofficial fork of [touchHLE](https://github.com/touchHLE/touchHLE) (a high-level emulator for iPhone OS apps) with extra fixes for specific games, such as Inotia 1 and 2. Changes in this fork are AI-assisted. Upstream touchHLE does not accept AI-generated code (see `CONTRIBUTING.md`), so never submit anything from this fork upstream.
 
+## Agent workflow
+
+- Follow the [multi-agent development protocol](dev-docs/agent-workflow.md).
+  The agent answering the user leads the work and independently reviews the
+  result. Prefer CodeBuddy for delegated work when available.
+- Give each worker an explicit task ID, scope and acceptance criteria.
+  Record evidence, decisions and pending tasks in the
+  [game compatibility log](dev-docs/game-compatibility.md).
+- Keep worker edits isolated. Follow the build, device and release
+  authorization requirements below.
+
 ## Scope
 
 - PomeHLE emulates **32-bit ARM** (armv6/armv7) apps from the iPhone OS 2–4 era. Guest pointers are 32-bit throughout (`src/mem.rs`), and the CPU backend is dynarmic's A32 JIT. 64-bit-only (arm64) apps can't run.
 - Game-specific workarounds should check that they are running the expected code (e.g. compare a function's start bytes) before patching or calling into the game.
 - Don't commit app files (`PomeHLE_apps/*.ipa` or `PomeHLE_apps/*.app`) or bundle them into builds.
+- Install games by extracting the IPA into a `.app` bundle and launch the
+  extracted bundle, including during compatibility work.
 
 ## Building and testing
 
 - Always confirm with the user before building an Android APK and installing it onto a real Android device, in case they have additional changes they want to include in the same build.
-- Test changes on a real Android phone before committing. macOS testing is not required.
+- During game adaptation, iterate locally on macOS first (extracting IPAs into a temporary directory outside the repo) until startup crashes and missing-API panics are cleared, then confirm with the user to build an Android APK and test on a real Android phone before committing.
 - Before pushing: run `dev-scripts/lint.sh` and `dev-scripts/format.sh --check`. Formatting of C/Objective-C test code must satisfy clang-format (macOS 23, older on Linux/Windows), so keep both in mind.
+- macOS builds with Homebrew CMake 4.x need `CMAKE_POLICY_VERSION_MINIMUM=3.5` (the bundled openal-soft and libxml2 CMakeLists predate 3.5).
+- After moving or renaming the repository, touch the local crates' build scripts (`find src -name build.rs -exec touch {} \;`). Their cached build-script binaries embed the old `CARGO_MANIFEST_DIR`, so `cc`/`cmake` keep pointing at the previous checkout until they recompile.
 - Android: `dev-scripts/build-android-uf.sh` builds a signed APK (package `org.pomehle.android`). The person running it enters the keystore password; never store or pass secrets yourself.
 - The Android emulator's OpenGL ES 1.1 translation has bugs that real phones don't.
 

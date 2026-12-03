@@ -7,15 +7,29 @@
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::libc::errno::{set_errno, ENOENT};
+use crate::libc::errno::{set_errno, EINVAL, ENOENT, ENOMEM};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, MutVoidPtr, PAGE_SIZE};
 use crate::Environment;
 
 // Top level constants
 const CTL_KERN: i32 = 1;
+const CTL_NET: i32 = 4;
 const CTL_HW: i32 = 6;
+
+// CTL_NET / PF_ROUTE (net.route.*), used to enumerate interface link info.
+const PF_ROUTE: i32 = 17;
+const AF_LINK: i32 = 18;
+const NET_RT_IFLIST: i32 = 3;
+const RTM_VERSION: u8 = 5;
+const RTM_IFINFO: u8 = 0x0e;
+const RTA_IFP: i32 = 0x10;
+const IFF_UP: i32 = 0x1;
+const IFF_BROADCAST: i32 = 0x2;
+const IFF_RUNNING: i32 = 0x40;
+const IFT_ETHER: u8 = 6;
 
 // CTL_KERN
 const KERN_OSTYPE: i32 = 1;
@@ -24,6 +38,7 @@ const KERN_OSREV: i32 = 3;
 const KERN_VERSION: i32 = 4;
 const KERN_HOSTNAME: i32 = 10;
 const KERN_PROC: i32 = 14;
+const KERN_BOOTTIME: i32 = 21;
 const KERN_OSVERSION: i32 = 65;
 
 // KERN_PROC
@@ -34,13 +49,29 @@ const KERN_PROC_PID: i32 = 1;
 const HW_MACHINE: i32 = 1;
 const HW_MODEL: i32 = 2;
 const HW_NCPU: i32 = 3;
+const HW_BYTEORDER: i32 = 4;
 pub(crate) const GUEST_PROCESSOR_COUNT: i32 = 1;
 const HW_PHYSMEM: i32 = 5;
 const HW_USERMEM: i32 = 6;
 const HW_PAGESIZE: i32 = 7;
+const HW_EPOCH: i32 = 10;
+const HW_FLOATINGPT: i32 = 11;
+const HW_MACHINE_ARCH: i32 = 12;
+const HW_VECTORUNIT: i32 = 13;
 const HW_BUS_FREQ: i32 = 14;
 const HW_CPU_FREQ: i32 = 15;
+const HW_CACHELINE: i32 = 16;
+const HW_L1ICACHESIZE: i32 = 17;
+const HW_L1DCACHESIZE: i32 = 18;
+const HW_L2SETTINGS: i32 = 19;
+const HW_L2CACHESIZE: i32 = 20;
+const HW_L3SETTINGS: i32 = 21;
+const HW_L3CACHESIZE: i32 = 22;
+const HW_TB_FREQ: i32 = 23;
 const HW_MEMSIZE: i32 = 24;
+const HW_AVAILCPU: i32 = 25;
+const HW_TARGET: i32 = 26;
+const HW_PRODUCT: i32 = 27;
 
 /// There is probably more idiomatic way to express "a variable sized array of
 /// integers, up to 12 max", but this enum would do for now.
@@ -54,11 +85,16 @@ enum SysCtlNamePath {
 // Clippy complains about the type.
 // Below values corresponds to the original iPhone.
 // Reference https://www.mail-archive.com/misc@openbsd.org/msg80988.html
-static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 20] = [
+static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 37] = [
     // Generic CPU, I/O
     (SysCtlNamePath::Length2(CTL_HW, HW_MACHINE), "hw.machine", SysInfoType::String(b"iPhone1,1")),
     (SysCtlNamePath::Length2(CTL_HW, HW_MODEL), "hw.model", SysInfoType::String(b"M68AP")),
+    (SysCtlNamePath::Length2(CTL_HW, HW_PRODUCT), "hw.product", SysInfoType::String(b"iPhone1,1")),
+    (SysCtlNamePath::Length2(CTL_HW, HW_TARGET), "hw.target", SysInfoType::String(b"M68AP")),
     (SysCtlNamePath::Length2(CTL_HW, HW_NCPU), "hw.ncpu", SysInfoType::Int32(GUEST_PROCESSOR_COUNT)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_BYTEORDER), "hw.byteorder", SysInfoType::Int32(1234)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_MACHINE_ARCH), "hw.machine_arch", SysInfoType::String(b"arm")),
+    (SysCtlNamePath::Length2(CTL_HW, HW_VECTORUNIT), "hw.vectorunit", SysInfoType::Int32(1)),
     (SysCtlNamePath::Undefined, "hw.physicalcpu", SysInfoType::Int32(GUEST_PROCESSOR_COUNT)),
     (SysCtlNamePath::Undefined, "hw.logicalcpu", SysInfoType::Int32(GUEST_PROCESSOR_COUNT)),
     (SysCtlNamePath::Undefined, "hw.cputype", SysInfoType::Int32(12)),
@@ -69,11 +105,23 @@ static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 20] = [
     (SysCtlNamePath::Length2(CTL_HW, HW_USERMEM), "hw.usermem", SysInfoType::Int32(93564928)),
     (SysCtlNamePath::Length2(CTL_HW, HW_MEMSIZE), "hw.memsize", SysInfoType::Int32(121634816)),
     (SysCtlNamePath::Length2(CTL_HW, HW_PAGESIZE), "hw.pagesize", SysInfoType::Int32(PAGE_SIZE as i32)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_EPOCH), "hw.epoch", SysInfoType::Int32(0)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_FLOATINGPT), "hw.floatingpoint", SysInfoType::Int32(1)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_CACHELINE), "hw.cachelinesize", SysInfoType::Int32(32)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L1ICACHESIZE), "hw.l1icachesize", SysInfoType::Int32(32768)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L1DCACHESIZE), "hw.l1dcachesize", SysInfoType::Int32(32768)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L2SETTINGS), "hw.l2settings", SysInfoType::Int32(0)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L2CACHESIZE), "hw.l2cachesize", SysInfoType::Int32(262144)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L3SETTINGS), "hw.l3settings", SysInfoType::Int32(0)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L3CACHESIZE), "hw.l3cachesize", SysInfoType::Int32(0)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_TB_FREQ), "hw.tbfrequency", SysInfoType::Int64(24000000)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_AVAILCPU), "hw.availcpu", SysInfoType::Int32(GUEST_PROCESSOR_COUNT)),
     // High kernel limits
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSTYPE), "kern.ostype", SysInfoType::String(b"Darwin")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSRELEASE), "kern.osrelease", SysInfoType::String(b"10.0.0d3")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSREV), "kern.osrevision", SysInfoType::String(b"199506")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_HOSTNAME), "kern.hostname", SysInfoType::String(b"PomeHLE")), // this is arbitrary
+    (SysCtlNamePath::Length2(CTL_KERN, KERN_BOOTTIME), "kern.boottime", SysInfoType::Struct),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_VERSION), "kern.version", SysInfoType::String(b"Darwin Kernel Version 10.0.0d3: Wed May 13 22:11:58 PDT 2009; root:xnu-1357.2.89~4/RELEASE_ARM_S5L8900X")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSVERSION), "kern.osversion", SysInfoType::String(b"7A341")),
     // Last 0 here is an unnamed placeholder
@@ -143,6 +191,60 @@ enum SysInfoType {
     Int32(i32),
     Int64(i64),
     Struct,
+}
+
+/// `struct if_msghdr` (0x70 bytes) followed by one `struct sockaddr_dl`
+/// (0x14 bytes), as laid out for a 32-bit ARM Darwin guest.
+const IF_LINK_RECORD_SIZE: usize = 0x70 + 0x14;
+/// Offset of the trailing `struct sockaddr_dl` inside the record.
+const SDL_OFFSET: usize = 0x70;
+/// Offset of the variable-length interface name inside `sockaddr_dl`.
+const SDL_NAME_OFFSET: usize = SDL_OFFSET + 8;
+
+/// Builds the `sysctl({CTL_NET, PF_ROUTE, 0, AF_LINK, NET_RT_IFLIST, index})`
+/// reply for one of the virtual interfaces exposed by
+/// [crate::libc::ifaddrs]: `lo0` (1), `en0` (2) and `en1` (3).
+///
+/// The guest expects an `RTM_IFINFO` message with `RTA_IFP` set, so the
+/// message carries one `sockaddr_dl` giving the interface name and its
+/// MAC address. iOS games use this to read the Wi-Fi MAC (`en0`).
+fn build_if_link_record(ifindex: i32) -> Option<[u8; IF_LINK_RECORD_SIZE]> {
+    let name: &[u8] = match ifindex {
+        1 => b"lo0",
+        2 => b"en0",
+        3 => b"en1",
+        _ => return None,
+    };
+
+    let mut record = [0u8; IF_LINK_RECORD_SIZE];
+
+    // struct if_msghdr
+    record[0x00..0x02].copy_from_slice(&(IF_LINK_RECORD_SIZE as u16).to_le_bytes());
+    record[0x02] = RTM_VERSION;
+    record[0x03] = RTM_IFINFO;
+    record[0x04..0x08].copy_from_slice(&RTA_IFP.to_le_bytes());
+    record[0x08..0x0c].copy_from_slice(&(IFF_UP | IFF_BROADCAST | IFF_RUNNING).to_le_bytes());
+    record[0x0c..0x0e].copy_from_slice(&(ifindex as u16).to_le_bytes());
+    // 0x0e..0x70 is the zeroed ifm_data (if_data) region.
+
+    // struct sockaddr_dl
+    record[SDL_OFFSET] = 0x14; // sdl_len = sizeof(struct sockaddr_dl)
+    record[SDL_OFFSET + 1] = AF_LINK as u8;
+    record[SDL_OFFSET + 2..SDL_OFFSET + 4].copy_from_slice(&(ifindex as u16).to_le_bytes());
+    record[SDL_OFFSET + 4] = IFT_ETHER;
+    record[SDL_OFFSET + 5] = name.len() as u8;
+    record[SDL_OFFSET + 6] = 6; // sdl_alen
+    record[SDL_OFFSET + 7] = 0; // sdl_slen
+
+    let name_start = SDL_NAME_OFFSET;
+    let name_end = name_start + name.len();
+    record[name_start..name_end].copy_from_slice(name);
+
+    // Locally-administered unicast MAC, deterministic per interface index.
+    let mac = [0x02, 0x00, 0x00, 0x00, 0x00, ifindex as u8];
+    record[name_end..name_end + mac.len()].copy_from_slice(&mac);
+
+    Some(record)
 }
 
 fn sysctl(
@@ -247,10 +349,48 @@ fn sysctl(
                 newlen,
             )
         }
-        // Other lengths are things like net.route.0.link.iflist.<index> (length
-        // 6), which apps use to read the Wi-Fi MAC address once
-        // if_nametoindex() has found en0. Fail as if the entry didn't exist,
-        // so that they take their error path.
+        6 => {
+            // net.route.0.link.iflist.<index>, used by apps reading the
+            // Wi-Fi MAC address once if_nametoindex() has found en0.
+            let name0 = env.mem.read(name);
+            let name1 = env.mem.read(name + 1);
+            let name2 = env.mem.read(name + 2);
+            let name3 = env.mem.read(name + 3);
+            let name4 = env.mem.read(name + 4);
+            let ifindex = env.mem.read(name + 5);
+            if (name0, name1, name2, name3, name4) == (CTL_NET, PF_ROUTE, 0, AF_LINK, NET_RT_IFLIST)
+            {
+                if let Some(record) = build_if_link_record(ifindex) {
+                    if oldlenp.is_null() {
+                        set_errno(env, EINVAL);
+                        return -1;
+                    }
+                    if oldp.is_null() {
+                        env.mem.write(oldlenp, IF_LINK_RECORD_SIZE as GuestUSize);
+                        return 0;
+                    }
+                    let oldlen = env.mem.read(oldlenp);
+                    if oldlen < IF_LINK_RECORD_SIZE as GuestUSize {
+                        env.mem.write(oldlenp, IF_LINK_RECORD_SIZE as GuestUSize);
+                        set_errno(env, ENOMEM);
+                        return -1;
+                    }
+                    env.mem
+                        .bytes_at_mut(oldp.cast(), IF_LINK_RECORD_SIZE as GuestUSize)
+                        .copy_from_slice(&record);
+                    env.mem.write(oldlenp, IF_LINK_RECORD_SIZE as GuestUSize);
+                    log_dbg!(
+                        "sysctl() NET_RT_IFLIST/AF_LINK for ifindex {ifindex} => {IF_LINK_RECORD_SIZE} bytes"
+                    );
+                    return 0;
+                }
+            }
+            log!("TODO: sysctl() for name length {name_len}, returning -1");
+            set_errno(env, ENOENT);
+            -1
+        }
+        // Other lengths are unimplemented; fail as if the entry didn't exist,
+        // so that apps take their error path.
         _ => {
             log!("TODO: sysctl() for name length {name_len}, returning -1");
             set_errno(env, ENOENT);
@@ -312,15 +452,18 @@ where
 
     let (name_str, val) = name_lookup(env);
     let val = match name_str {
-        "hw.machine" => SysInfoType::String(machine(env).as_bytes()),
-        "hw.model" => SysInfoType::String(model_for_machine(machine(env)).unwrap().as_bytes()),
+        "hw.machine" | "hw.product" => SysInfoType::String(machine(env).as_bytes()),
+        "hw.model" | "hw.target" => {
+            SysInfoType::String(model_for_machine(machine(env)).unwrap().as_bytes())
+        }
         _ => val,
     };
     let len: GuestUSize = match val {
         SysInfoType::String(str) => str.len() as GuestUSize + 1,
         SysInfoType::Int32(_) => guest_size_of::<i32>(),
         SysInfoType::Int64(_) => guest_size_of::<i64>(),
-        _ => unimplemented!(),
+        // 32-bit Darwin `struct timeval`: tv_sec (i32) + tv_usec (i32).
+        SysInfoType::Struct => 8,
     };
     if oldp.is_null() {
         env.mem.write(oldlenp, len);
@@ -346,7 +489,20 @@ where
         SysInfoType::Int64(num) => {
             env.mem.write(oldp.cast(), num);
         }
-        _ => unimplemented!(),
+        SysInfoType::Struct => {
+            // "kern.boottime": 32-bit `struct timeval { tv_sec, tv_usec }`.
+            // Report a plausible boot time: the current epoch minus a small
+            // uptime, clamped to the i32 range of the guest field.
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let tv_sec = now_secs.saturating_sub(60).min(i32::MAX as u64) as i32;
+            let tv_usec: i32 = 0;
+            let timeval: MutPtr<i32> = oldp.cast();
+            env.mem.write(timeval, tv_sec);
+            env.mem.write(timeval + 1, tv_usec);
+        }
     }
     env.mem.write(oldlenp, len);
     0 // success
@@ -356,3 +512,78 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(sysctl(_, _, _, _, _, _)),
     export_c_func!(sysctlbyname(_, _, _, _, _)),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hw_byteorder_is_little_endian() {
+        let (name, value) = INT_MAP
+            .get(&SysCtlNamePath::Length2(CTL_HW, HW_BYTEORDER))
+            .expect("hw.byteorder should have an integer name path");
+        assert_eq!(*name, "hw.byteorder");
+        assert!(matches!(value, SysInfoType::Int32(1234)));
+
+        let value = STRING_MAP
+            .get("hw.byteorder")
+            .expect("hw.byteorder should be in the string map");
+        assert!(matches!(value, SysInfoType::Int32(1234)));
+    }
+
+    #[test]
+    fn hw_machine_arch_is_arm() {
+        let (name, value) = INT_MAP
+            .get(&SysCtlNamePath::Length2(CTL_HW, HW_MACHINE_ARCH))
+            .expect("hw.machine_arch should have an integer name path");
+        assert_eq!(*name, "hw.machine_arch");
+        match value {
+            SysInfoType::String(machine_arch) => assert_eq!(*machine_arch, b"arm"),
+            _ => panic!("hw.machine_arch should be the string \"arm\""),
+        }
+
+        let value = STRING_MAP
+            .get("hw.machine_arch")
+            .expect("hw.machine_arch should be in the string map");
+        match value {
+            SysInfoType::String(machine_arch) => assert_eq!(*machine_arch, b"arm"),
+            _ => panic!("hw.machine_arch should be the string \"arm\""),
+        }
+    }
+
+    #[test]
+    fn kern_boottime_is_registered() {
+        let (name, value) = INT_MAP
+            .get(&SysCtlNamePath::Length2(CTL_KERN, KERN_BOOTTIME))
+            .expect("kern.boottime should have an integer name path");
+        assert_eq!(*name, "kern.boottime");
+        assert!(matches!(value, SysInfoType::Struct));
+
+        let value = STRING_MAP
+            .get("kern.boottime")
+            .expect("kern.boottime should be in the string map");
+        assert!(matches!(value, SysInfoType::Struct));
+    }
+
+    #[test]
+    fn if_link_record_matches_darwin_if_msghdr_layout() {
+        let record = build_if_link_record(2).expect("en0 should have an iflist record");
+        assert_eq!(record.len(), 132);
+        assert_eq!(u16::from_le_bytes([record[0x00], record[0x01]]), 132);
+        assert_eq!(record[0x02], RTM_VERSION);
+        assert_eq!(record[0x03], RTM_IFINFO);
+        assert_eq!(record[0x04], RTA_IFP as u8);
+        assert_eq!(record[0x0c..0x0e], 2u16.to_le_bytes());
+        assert_eq!(record[0x70], 20); // sdl_len
+        assert_eq!(record[0x71], AF_LINK as u8);
+        assert_eq!(record[0x75], 3); // sdl_nlen
+        assert_eq!(record[0x76], 6); // sdl_alen
+        assert_eq!(&record[0x78..0x7b], b"en0");
+        let mac_offset = 0x78 + record[0x75] as usize;
+        assert_eq!(
+            &record[mac_offset..mac_offset + 6],
+            &[0x02, 0x00, 0x00, 0x00, 0x00, 0x02]
+        );
+        assert!(build_if_link_record(4).is_none());
+    }
+}

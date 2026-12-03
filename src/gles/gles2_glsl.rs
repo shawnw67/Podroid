@@ -136,6 +136,14 @@ pub fn translate_glsl_es_to_120_desktop(source: &str) -> String {
             }
         })
         .collect();
+    // GLSL ES predefines `GL_ES` (to `1`) and defines
+    // `GL_FRAGMENT_PRECISION_HIGH` to `1` when the fragment stage supports
+    // `highp`, but desktop GLSL defines neither. An undefined identifier in a
+    // preprocessor expression evaluates to `0`, so Gameloft shaders guarded by
+    // `#if GL_ES` / `#if GL_ES && ...` silently take the non-ES branch on
+    // desktop OpenGL. Substitute `1` in the conditions so the ES branch is
+    // selected, which is what the guest intended.
+    let source = rewrite_desktop_es_macros_in_conditionals(&source);
     let translated = translate_glsl_es_to_120(&source);
     let (version, rest) = translated.split_at(translated.find('\n').map_or(0, |i| i + 1));
     // EXT_shadow_samplers: GLSL 1.20 has the same functions, without the
@@ -144,6 +152,110 @@ pub fn translate_glsl_es_to_120_desktop(source: &str) -> String {
         "{version}#define shadow2DEXT(s, c) shadow2D(s, c).r\n\
          #define shadow2DProjEXT(s, c) shadow2DProj(s, c).r\n{rest}"
     )
+}
+
+/// Rewrite `GL_ES` and `GL_FRAGMENT_PRECISION_HIGH` to `1` in `#if`/`#elif`
+/// conditions.
+///
+/// The macro names inside `defined(...)` / `defined NAME` and the operand of
+/// `#ifdef`/`#ifndef` are left alone: those test macro existence rather than
+/// its value, so they must keep referring to the original, undefined name.
+fn rewrite_desktop_es_macros_in_conditionals(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        out.push_str(&rewrite_es_macros_in_directive(line));
+    }
+    out
+}
+
+fn rewrite_es_macros_in_directive(line: &str) -> String {
+    let trimmed = line.trim_start();
+    let Some(after_hash) = trimmed.strip_prefix('#') else {
+        return line.to_string();
+    };
+    let rest = after_hash.trim_start();
+    let keyword_len = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    let keyword = &rest[..keyword_len];
+    // `ifdef`/`ifndef` are distinct keywords, so only `if`/`elif` reach here.
+    if keyword != "if" && keyword != "elif" {
+        return line.to_string();
+    }
+    // Copy everything up to and including the keyword verbatim, then rewrite
+    // only the condition that follows it.
+    let condition_start = line.len() - rest.len() + keyword_len;
+    let (prefix, condition) = line.split_at(condition_start);
+    let mut out = String::with_capacity(line.len());
+    out.push_str(prefix);
+    out.push_str(&rewrite_es_macros_in_condition(condition));
+    out
+}
+
+fn rewrite_es_macros_in_condition(condition: &str) -> String {
+    let bytes = condition.as_bytes();
+    let mut out = String::with_capacity(condition.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            let word = &condition[start..i];
+            if word == "defined" {
+                out.push_str(word);
+                // Copy the whitespace and operand (`NAME` or `(NAME)`) so a
+                // macro name used with `defined` is never rewritten.
+                let ws_start = i;
+                while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+                    i += 1;
+                }
+                out.push_str(&condition[ws_start..i]);
+                if i < bytes.len() && bytes[i] == b'(' {
+                    i = copy_balanced_parens(condition, i, &mut out);
+                } else {
+                    let name_start = i;
+                    while i < bytes.len() && is_ident_char(bytes[i]) {
+                        i += 1;
+                    }
+                    out.push_str(&condition[name_start..i]);
+                }
+            } else if word == "GL_ES" || word == "GL_FRAGMENT_PRECISION_HIGH" {
+                out.push('1');
+            } else {
+                out.push_str(word);
+            }
+        } else {
+            let ch = condition[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// Copy a balanced `(...)` group starting at `start` into `out`, returning the
+/// index just past the closing parenthesis (or the end of the input).
+fn copy_balanced_parens(source: &str, start: usize, out: &mut String) -> usize {
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+        if depth == 0 {
+            break;
+        }
+    }
+    out.push_str(&source[start..i]);
+    i
 }
 
 /// Translate a GLSL ES 1.00 shader source to desktop GLSL 3.30 Core.
@@ -669,5 +781,37 @@ mod tests {
         assert!(!out.contains("GL_EXT_shader_texture_lod"));
         assert!(!out.contains("texture2DLodEXT"));
         assert!(out.contains("texture2DLod"));
+    }
+
+    #[test]
+    fn rewrites_gl_es_macros_in_desktop_conditionals() {
+        let src = "#if GL_ES\nvoid es_branch();\n#endif\n\
+                   #if GL_ES && FOO\nvoid guarded();\n#endif\n\
+                   #if FOO\nvoid other();\n#elif GL_ES\nvoid elif_branch();\n#endif\n";
+        let out = translate_glsl_es_to_120_desktop(src);
+        assert!(out.contains("#if 1\n"), "{out}");
+        assert!(out.contains("#if 1 && FOO\n"), "{out}");
+        assert!(out.contains("#elif 1\n"), "{out}");
+        assert!(!out.contains("#if GL_ES"), "{out}");
+        assert!(!out.contains("#elif GL_ES"), "{out}");
+    }
+
+    #[test]
+    fn preserves_ifdef_and_defined_gl_es_in_desktop_conditionals() {
+        let src = "#ifdef GL_ES\nvoid a();\n#endif\n\
+                   #if defined(GL_ES)\nvoid b();\n#endif\n\
+                   #if defined GL_FRAGMENT_PRECISION_HIGH\nvoid c();\n#endif\n\
+                   #if GL_FRAGMENT_PRECISION_HIGH\nvoid d();\n#endif\n";
+        let out = translate_glsl_es_to_120_desktop(src);
+        // Existence checks keep the original macro name.
+        assert!(out.contains("#ifdef GL_ES"), "{out}");
+        assert!(out.contains("#if defined(GL_ES)"), "{out}");
+        assert!(
+            out.contains("#if defined GL_FRAGMENT_PRECISION_HIGH"),
+            "{out}"
+        );
+        // A bare `GL_FRAGMENT_PRECISION_HIGH` becomes `1`.
+        assert!(out.contains("#if 1\nvoid d();"), "{out}");
+        assert!(!out.contains("#if GL_FRAGMENT_PRECISION_HIGH"), "{out}");
     }
 }

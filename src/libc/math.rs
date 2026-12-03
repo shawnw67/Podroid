@@ -84,6 +84,9 @@ fn abs(_env: &mut Environment, arg: i32) -> i32 {
 fn fabs(_env: &mut Environment, arg: f64) -> f64 {
     arg.abs()
 }
+fn fabsf(_env: &mut Environment, arg: f32) -> f32 {
+    arg.abs()
+}
 
 // Trigonometric functions
 
@@ -1655,6 +1658,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(__udivmodsi4(_, _, _)),
     export_c_func!(abs(_)),
     export_c_func!(fabs(_)),
+    export_c_func!(fabsf(_)),
     // Trigonometric functions
     export_c_func!(sin(_)),
     export_c_func!(sincos(_, _, _)),

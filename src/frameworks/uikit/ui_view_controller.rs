@@ -316,6 +316,26 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())dismissMoviePlayerViewControllerAnimated {
     log!("TODO: [(UIViewController*){:?} dismissMoviePlayerViewControllerAnimated]", this); // TODO
 }
+- (())presentMoviePlayerViewControllerAnimated:(id)movie_player_view_controller {
+    log!("TODO: [(UIViewController*){:?} presentMoviePlayerViewControllerAnimated:{:?}]", this, movie_player_view_controller);
+
+    if movie_player_view_controller == nil {
+        return;
+    }
+
+    () = msg![env; this presentModalViewController:movie_player_view_controller animated:true];
+
+    // The presented controller is expected to be an
+    // `MPMoviePlayerViewController`, so start playback when it was configured
+    // to autoplay.
+    let player: id = msg![env; movie_player_view_controller moviePlayer];
+    if player != nil {
+        let should_autoplay: bool = msg![env; player shouldAutoplay];
+        if should_autoplay {
+            () = msg![env; player play];
+        }
+    }
+}
 
 - (bool)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)interface_orientation {
     interface_orientation == UIInterfaceOrientationPortrait

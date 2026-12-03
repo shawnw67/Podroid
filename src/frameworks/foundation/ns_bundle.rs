@@ -408,6 +408,31 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; this pathForResource:name ofType:extension inDirectory:nil]
 }
 
+- (id)pathForResource:(id)name
+               ofType:(id)extension
+          inDirectory:(id)directory
+      forLocalization:(id)localization {
+    let extension_length: NSUInteger = msg![env; extension length];
+    let extension = if extension_length == 0 { nil } else { extension };
+    if name == nil && extension == nil {
+        return nil;
+    }
+
+    let path = path_for_resource_helper(env, this, name, nil, directory, extension);
+    if path != nil || localization == nil {
+        return path;
+    }
+
+    let localization = to_rust_string(env, localization);
+    if localization.is_empty() || localization.contains('/') {
+        return nil;
+    }
+    let lproj = from_rust_string(env, format!("{localization}.lproj"));
+    let path = path_for_resource_helper(env, this, name, lproj, directory, extension);
+    release(env, lproj);
+    path
+}
+
 - (id)pathsForResourcesOfType:(id)extension inDirectory:(id)directory {
     let root: id = msg![env; this resourcePath];
     let root: id = if directory == nil { root } else {
@@ -608,6 +633,18 @@ fn path_for_resource_helper(
     }
     if directory != nil {
         path = msg![env; path stringByAppendingPathComponent:directory];
+    }
+    if name == nil {
+        let root = to_rust_string(env, path);
+        let suffix = format!(".{}", to_rust_string(env, extension));
+        let Ok(entries) = env.fs.enumerate(GuestPath::new(&root)) else {
+            return nil;
+        };
+        let Some(entry) = entries.filter(|name| name.ends_with(&suffix)).min() else {
+            return nil;
+        };
+        let path = from_rust_string(env, format!("{}/{entry}", root.trim_end_matches('/')));
+        return autorelease(env, path);
     }
     path = msg![env; path stringByAppendingPathComponent:name];
     if extension != nil {
