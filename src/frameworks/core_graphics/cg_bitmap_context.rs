@@ -1331,3 +1331,55 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGBitmapContextGetHeight(_)),
     export_c_func!(CGBitmapContextGetBytesPerRow(_)),
 ];
+
+#[cfg(test)]
+#[test]
+fn test_rect_clip_limits_drawing() {
+    use super::{CGPoint, CGRect, CGSize};
+    let mut pixels = vec![0u8; 4 * 4 * 4];
+    let mut clip_path = Path::default();
+    let corners = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)];
+    for (i, (x, y)) in corners.into_iter().enumerate() {
+        let point = CGPoint { x, y };
+        if i == 0 {
+            clip_path.move_to(point);
+        } else {
+            clip_path.line_to(point);
+        }
+    }
+    clip_path.close();
+    let mut drawer = CGBitmapContextDrawer {
+        bitmap_info: CGBitmapContextData {
+            data: crate::mem::Ptr::null(),
+            data_is_owned: false,
+            width: 4,
+            height: 4,
+            bits_per_component: 8,
+            bytes_per_row: 16,
+            color_space: "kCGColorSpaceGenericRGB",
+            alpha_info: kCGImageAlphaPremultipliedLast,
+            little_endian: false,
+            layout: None,
+            y_down: true,
+        }
+        .with_layout(),
+        rgb_fill_color: (0.0, 0.0, 0.0, 0.0),
+        blend_mode: kCGBlendModeNormal,
+        alpha: 1.0,
+        transform: CGAffineTransformIdentity,
+        clip: vec![(clip_path, false)],
+        pixels: &mut pixels,
+    };
+    for y in 0..4 {
+        for x in 0..4 {
+            drawer.put_pixel((x, y), (1.0, 1.0, 1.0, 1.0), /* blend: */ true);
+        }
+    }
+    for y in 0..4 {
+        for x in 0..4 {
+            let painted = drawer.pixels[drawer.pixel_index(x, y) + 3] != 0;
+            let inside = (1..3).contains(&x) && (1..3).contains(&y);
+            assert_eq!(painted, inside, "pixel ({x}, {y})");
+        }
+    }
+}

@@ -519,6 +519,11 @@ DDPR-001 修完后同一套 CAVE 引擎的其它三款复测：
   `NSNumberFormatter does not respond to selector "setGroupingSeparator:"`，
   补齐后又缺 `stringForObjectValue:`。修复见下；之后进入
   「Original Mode」演示，画面正常，无 panic。评级 **L4**。
+  再往后还崩过一次 `CGContextClipToRect` 的 `todo!()`（该函数原先只
+  接受「整张画布」这一种矩形，其它一律 panic）：改成把矩形按当前 CTM
+  变换成设备空间路径压进 clip 栈，当前路径不受影响，裁剪由
+  `put_pixel` 统一执行。修完后标题画面（含 CAVE WORLD / GAME CENTER
+  按钮与版权行）和 Original Mode 实机都正常。
 - **DaiOuJou**（`daioujou`）：不再在 NOW LOADING 后退出，进入实机
   弹幕关卡（分数 400 万+、MAX 65 HIT、SHOT/LASER/BOMB HUD 全正常），
   无白块、无 panic。评级 **L4**。

@@ -352,19 +352,38 @@ pub fn CGContextClearRect(env: &mut Environment, context: CGContextRef, rect: CG
 }
 
 pub fn CGContextClipToRect(env: &mut Environment, context: CGContextRef, rect: CGRect) {
-    if rect.origin == CGPointZero
+    let is_whole_bitmap = rect.origin == CGPointZero
         && rect.size.height == CGBitmapContextGetHeight(env, context) as f32
-        && rect.size.width == CGBitmapContextGetWidth(env, context) as f32
-    {
-        assert!(env
+        && rect.size.width == CGBitmapContextGetWidth(env, context) as f32;
+    if is_whole_bitmap
+        && env
             .objc
-            .borrow_mut::<CGContextHostObject>(context)
+            .borrow::<CGContextHostObject>(context)
             .transform
-            .is_identity());
+            .is_identity()
+    {
         // All good, clipping is not needed!
         return;
     }
-    todo!();
+    // Unlike add-rect-then-clip, this must not disturb the current path, and
+    // the clip stack stores device-space paths like everything else here.
+    let (x0, y0) = (rect.origin.x, rect.origin.y);
+    let (x1, y1) = (x0 + rect.size.width, y0 + rect.size.height);
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    let mut path = Path::default();
+    for (i, (x, y)) in corners.into_iter().enumerate() {
+        let point = device_point(env, context, CGPoint { x, y });
+        if i == 0 {
+            path.move_to(point);
+        } else {
+            path.line_to(point);
+        }
+    }
+    path.close();
+    env.objc
+        .borrow_mut::<CGContextHostObject>(context)
+        .clip
+        .push((path, /* even_odd: */ false));
 }
 
 pub fn CGContextConcatCTM(
