@@ -79,7 +79,11 @@ unsafe fn current_bound_texture(gles: &mut dyn GLES, target: GLenum) -> Option<G
     let pname = texture_binding_pname(target)?;
     let mut texture = 0;
     gles.GetIntegerv(pname, &mut texture);
-    GLuint::try_from(texture).ok()
+    // Texture names are `GLuint` bit patterns: some drivers (HiSilicon,
+    // Mali on Huawei devices) hand back names with the high bit set, e.g.
+    // `0xFFFFFF03`, which `GLuint::try_from(GLint)` would reject and turn into
+    // `None`, silently disabling every shadow-state texture lookup.
+    Some(texture as GLuint)
 }
 
 fn pvrtc_subimage_matches_level(

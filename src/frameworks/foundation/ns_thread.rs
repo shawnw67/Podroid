@@ -57,6 +57,7 @@ struct NSThreadHostObject {
     thread_dictionary: id,
     owned: bool,
     finished: bool,
+    cancelled: bool,
     stack_size: NSUInteger,
     tolerate_type_mismatch: bool,
     thread_id: Option<ThreadId>,
@@ -84,6 +85,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         thread_dictionary: nil,
         owned: false,
         finished: false,
+        cancelled: false,
         stack_size: Mem::SECONDARY_THREAD_DEFAULT_STACK_SIZE,
         tolerate_type_mismatch: false,
         thread_id: None,
@@ -267,8 +269,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (bool)isCancelled {
-    log_dbg!("TODO: [(NSThread *){:?} isCancelled]", this);
-    false
+    env.objc.borrow::<NSThreadHostObject>(this).cancelled
+}
+
+- (())cancel {
+    // Cooperative cancellation: Apple's NSThread only sets the flag, the
+    // thread body has to notice it. Nothing here can interrupt guest code.
+    env.objc.borrow_mut::<NSThreadHostObject>(this).cancelled = true;
 }
 
 - (())dealloc {

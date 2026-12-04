@@ -467,6 +467,48 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
   查询路径；只改 `objc_getClass` 返回 `nil` 时崩溃依旧。
 - 待验证：存档写入与长期稳定性。
 
+### 2026-12-05 DoDonPachiR 崩溃与白块（DDPR-001）
+
+- 现象：怒首領蜂大復活（CAVE）启动即崩，`Panic at src/mem.rs:368:
+  Attempted null-page access at 0x0`（PC `0x1366e`）；修好后约 2 分钟能进
+  主菜单、可实际游玩，但画面出现大片白色矩形（「白块」），菜单、HUD、
+  自机周围都有，遮住原本的图案。
+- 定位（崩溃）：
+  1. 该作 AudioUnit 的 ASBD 是**非交错 int32 立体声**
+     （16000 Hz / 32 bit / 2ch / bytes_per_frame 4），
+     `audio_unit.rs` 只把 float32 planar 当双缓冲，int32 planar 被当成
+     交错读，guest 回调写到空指针。
+  2. `NSThread` 只有 `isExecuting` 之类的状态，`-cancel` / `-isCancelled`
+     没实现，音频线程停不下来。
+- 定位（白块）：游戏把打包在 `data*.bin` 里的 16 位图集页交给
+  CoreGraphics 转换——`CGBitmapContextCreate`（1024x1024，5 bpc，
+  `kCGBitmapByteOrder16Little | kCGImageAlphaNoneSkipFirst`）+
+  `CGContextDrawImage` 到 32 位预乘 BGRA 缓冲，再把该缓冲
+  `glTexImage2D(GL_RGBA, GL_UNSIGNED_BYTE)` 上传。我们的 16 位→RGBA
+  转换固定写 `alpha=255`，把最高位的 1-bit alpha 丢掉，整张图集变成
+  不透明，于是「白底遮罩」被原样画出来。
+- 修复（模拟器侧）：
+  1. `audio_toolbox/audio_unit.rs`：新增 planar int32 判定，
+     与 float32 共用 `planar_stereo`，新增 `interleave_int32_stereo()`
+     （i32>>16 → i16 交错，`AL_FORMAT_STEREO16`），并补单测。
+  2. `foundation/ns_thread.rs`：`NSThreadHostObject` 增加 `cancelled`，
+     实现 `-cancel` / `-isCancelled`。
+  3. `core_graphics/cg_bitmap_context.rs`：16 位页先扫一遍最高位，
+     该位在整页里既有 0 又有 1 时按 **ARGB1555** 取 1-bit alpha，
+     全 0/全 1 时仍按不透明 RGB555 处理（避免影响真正用 RGB555 的 App）。
+  4. `opengles/gles_guest.rs`：`current_bound_texture` 不再用
+     `GLuint::try_from(GLint)`，高位为 1 的纹理名（HiSilicon/Mali 会
+     返回 `0xFFFFFF03` 这类名字）不再被误判成 `None`。
+- 证据：macOS 本地构建 `./target/release/PomeHLE DoDonPachiR.app` 复现
+  完全相同的白块，排除 Android 驱动因素；`CGContextDrawImage` 前目的
+  缓冲 alpha 采样全 0、之后全 255（改后为 0/255 混合，约与图集白底
+  占比一致）；改后 macOS 上主菜单、结算画面、实机弹幕画面全部正常；
+  真机（SUP-AL90a）安装后进入实机游玩，分数/HUD/敌机均正常，无 panic。
+- 排除项：PVRTC（全程 `glCompressedTexImage2D` 调用 0 次）、纹理上传
+  失败（`glGetError` 全 0）、alpha test / `glTexEnv`（二进制根本不
+  import）、ES2 上下文（该作是纯 ES1 固定管线）、上传空纹理。
+- 待验证：长时间游玩、音效与 BGM、iPad 版资源分支。
+
 ### 待验证
 
 - Real Racing 3 长时间稳定性抽查（RR3-001 已修启动崩溃，实机开赛并由用户确认无问题，L5）。

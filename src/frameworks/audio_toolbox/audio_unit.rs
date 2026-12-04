@@ -26,7 +26,8 @@ use crate::frameworks::audio_toolbox::audio_queue::{
 use crate::frameworks::carbon_core::{paramErr, OSStatus};
 use crate::frameworks::core_audio_types::{
     kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
-    kAudioFormatLinearPCM, AudioStreamBasicDescription, AudioTimeStamp, SMPTETime,
+    kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM, AudioStreamBasicDescription,
+    AudioTimeStamp, SMPTETime,
 };
 use crate::frameworks::core_foundation::cf_run_loop::CFRunLoopGetMain;
 use crate::frameworks::foundation::ns_run_loop;
@@ -1273,6 +1274,22 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
             & (kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved)
             == (kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved)
         && stream_format.format_flags & kAudioFormatFlagIsBigEndian == 0;
+    // Non-interleaved 32-bit integer stereo, as used by the CAVE shooters
+    // (daioujou asks for 16 kHz signed-int PCM with one buffer per channel).
+    // It needs the same two-buffer layout as the float format above; treating
+    // it as interleaved leaves the guest's second buffer pointer unset and the
+    // render callback writes through null.
+    let planar_stereo_int = stream_format.format_id == kAudioFormatLinearPCM
+        && stream_format.channels_per_frame == 2
+        && stream_format.bits_per_channel == 32
+        && stream_format.bytes_per_frame == 4
+        && stream_format.sample_rate.is_finite()
+        && stream_format.sample_rate > 0.0
+        && stream_format.format_flags
+            & (kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsNonInterleaved)
+            == (kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsNonInterleaved)
+        && stream_format.format_flags & kAudioFormatFlagIsBigEndian == 0;
+    let planar_stereo = planar_stereo_float || planar_stereo_int;
     let sample_rate = if planar_stereo_float {
         stream_format.sample_rate
     } else {
@@ -1284,7 +1301,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         sample_rate,
         ..stream_format
     };
-    if !planar_stereo_float && !is_supported_audio_format(&stream_format) {
+    if !planar_stereo && !is_supported_audio_format(&stream_format) {
         static LOG_ONCE: std::sync::Once = std::sync::Once::new();
         LOG_ONCE.call_once(|| {
             log!(
@@ -1372,7 +1389,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
                 max_slice,
                 mixer_voice,
                 mixer_rate,
-                planar_stereo_float,
+                planar_stereo,
                 number_frames,
                 elapsed_time.as_secs_f64() * 1000.0,
                 queued_now,
@@ -1385,7 +1402,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         let actual_bytes_per_frame = stream_format.channels_per_frame * bytes_per_channel;
 
         let buffer_size = number_frames
-            * if planar_stereo_float {
+            * if planar_stereo {
                 bytes_per_channel
             } else {
                 actual_bytes_per_frame
@@ -1398,7 +1415,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
             MutVoidPtr,
             MutVoidPtr,
             Option<MutVoidPtr>,
-        ) = if input_stream_format.is_some() && !planar_stereo_float {
+        ) = if input_stream_format.is_some() && !planar_stereo {
             let bufferData = env.mem.alloc(buffer_size);
             let audio_buffer_list: AudioBufferList<1> = AudioBufferList {
                 number_buffers: 1,
@@ -1422,7 +1439,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
                 number_buffers: 2,
                 buffers: [
                     AudioBuffer {
-                        number_channels: if planar_stereo_float {
+                        number_channels: if planar_stereo {
                             1
                         } else {
                             stream_format.channels_per_frame
@@ -1431,7 +1448,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
                         data: buffer1Data,
                     },
                     AudioBuffer {
-                        number_channels: if planar_stereo_float {
+                        number_channels: if planar_stereo {
                             1
                         } else {
                             stream_format.channels_per_frame
@@ -1546,6 +1563,12 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
 
         let (al_format, processed_data) = if planar_stereo_float {
             let output = interleave_float_stereo(
+                env.mem.bytes_at(buffer1Data.cast(), buffer_size),
+                env.mem.bytes_at(buffer2Data.unwrap().cast(), buffer_size),
+            );
+            (AL_FORMAT_STEREO16, output)
+        } else if planar_stereo_int {
+            let output = interleave_int32_stereo(
                 env.mem.bytes_at(buffer1Data.cast(), buffer_size),
                 env.mem.bytes_at(buffer2Data.unwrap().cast(), buffer_size),
             );
@@ -1690,6 +1713,40 @@ fn interleave_float_stereo(left: &[u8], right: &[u8]) -> Vec<u8> {
         output.extend_from_slice(r);
     }
     output
+}
+
+fn interleave_int32_stereo(left: &[u8], right: &[u8]) -> Vec<u8> {
+    let left = left.as_chunks::<4>().0;
+    let right = right.as_chunks::<4>().0;
+    let mut output = Vec::with_capacity((left.len() + right.len()) * 2);
+    for (l, r) in left.iter().zip(right.iter()) {
+        let l = i32::from_le_bytes(*l) >> 16;
+        let r = i32::from_le_bytes(*r) >> 16;
+        output.extend_from_slice(&(l as i16).to_le_bytes());
+        output.extend_from_slice(&(r as i16).to_le_bytes());
+    }
+    output
+}
+
+#[cfg(test)]
+#[test]
+fn planar_int32_audio_interleaves_channels() {
+    let left: Vec<u8> = [i32::MAX, i32::MIN]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect();
+    let right: Vec<u8> = [0_i32, 1 << 16]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect();
+    let audio = interleave_int32_stereo(&left, &right);
+    let samples: Vec<i16> = audio
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|s| i16::from_le_bytes(*s))
+        .collect();
+    assert_eq!(samples, [i16::MAX, 0, i16::MIN, 1]);
 }
 
 #[cfg(test)]

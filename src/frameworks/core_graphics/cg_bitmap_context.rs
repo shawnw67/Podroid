@@ -190,11 +190,39 @@ pub fn get_rgba8_pixels(
     if bitmap_data.bits_per_component == 5 {
         let mut pixels = Vec::with_capacity((bitmap_data.width * bitmap_data.height * 4) as usize);
         let row_bytes = bitmap_data.width * 2;
+        // 16-bit pages created as `kCGBitmapByteOrder16Little |
+        // kCGImageAlphaNoneSkipFirst` are ambiguous: the skipped top bit is
+        // either padding (plain RGB555, opaque) or a 1-bit alpha channel
+        // (ARGB1555). CoreGraphics on-device promotes the bit to alpha, which
+        // is what sprite atlases in games like DoDonPachiR rely on; pages that
+        // keep the bit constant are plain opaque RGB555. Decide per page.
+        let mut any_set = false;
+        let mut any_clear = false;
+        'scan: for y in 0..bitmap_data.height {
+            let row = bitmap_data.data.cast::<u8>().cast_const() + y * bitmap_data.bytes_per_row;
+            for &raw in mem.bytes_at(row, row_bytes).as_chunks::<2>().0 {
+                if u16::from_le_bytes(raw) & 0x8000 != 0 {
+                    any_set = true;
+                } else {
+                    any_clear = true;
+                }
+                if any_set && any_clear {
+                    break 'scan;
+                }
+            }
+        }
+        let has_bit_alpha = any_set && any_clear;
         for y in 0..bitmap_data.height {
             let row = bitmap_data.data.cast::<u8>().cast_const() + y * bitmap_data.bytes_per_row;
             for &raw in mem.bytes_at(row, row_bytes).as_chunks::<2>().0 {
-                let [r, g, b] = unpack_rgb555(u16::from_le_bytes(raw));
-                pixels.extend_from_slice(&[r, g, b, 255]);
+                let v = u16::from_le_bytes(raw);
+                let [r, g, b] = unpack_rgb555(v);
+                let a = if !has_bit_alpha || v & 0x8000 != 0 {
+                    255
+                } else {
+                    0
+                };
+                pixels.extend_from_slice(&[r, g, b, a]);
             }
         }
         return (bitmap_data.width, bitmap_data.height, pixels);
