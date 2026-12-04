@@ -521,9 +521,7 @@ DDPR-001 修完后同一套 CAVE 引擎的其它三款复测：
   「Original Mode」演示，画面正常，无 panic。评级 **L4**。
 - **DaiOuJou**（`daioujou`）：不再在 NOW LOADING 后退出，进入实机
   弹幕关卡（分数 400 万+、MAX 65 HIT、SHOT/LASER/BOMB HUD 全正常），
-  无白块、无 panic。评级 **L4**。途中出现过一次自动打开
-  `cave-world.com` 导致退出（`openURL:` 按 iPhone OS 语义即退出进程，
-  宿主浏览器被拉起），是否为偶发/由新闻条触发待观察。
+  无白块、无 panic。评级 **L4**。
 
 `NSNumberFormatter` 补齐（`foundation/ns_number_formatter.rs`）：
 
