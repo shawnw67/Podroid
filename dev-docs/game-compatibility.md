@@ -63,7 +63,7 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 
 | 游戏 | 本地版本 | 切片 | 真机实测评级 / macOS 验证 | 当前任务 |
 | --- | --- | --- | --- | --- |
-| Driver | 1.1.1 | ARMv6 | 真机 **L2**（片头视频正常出画面，无崩溃） | 待真机点 Skip 验证主菜单及游玩（Skip 黑屏修复待复测） |
+| Driver | 1.1.1 | ARMv6 | 真机 **L2**（视频正常播放，结束/Skip 后进入 Driver 标题画面，触摸继续） | 待用户触摸进入主菜单与游玩验证 |
 | Dungeon Hunter 2 | 1.0.0（repack） | ARMv6、ARMv7 | 真机 **L4**（用户操作进入游玩界面，确认一切正常） | 待验证存档、长期稳定性（P0001 已清零） |
 | N.O.V.A. 3 | 1.0.5 | ARMv7 | 真机 **L5**（用户确认进入关卡并能操作，移动射击正常） | 待验证存档和长期稳定性（P0001 已清零） |
 | Modern Combat 4 | 1.2.1 | ARMv7 | 真机 **L4**（进入「任务1 血红峰会」并可战斗；音频断续已修复并试听确认） | 待验证存档与长期稳定性（P0001 曾清零，残留 S0012 待观察） |
@@ -96,6 +96,23 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
   用户在华为点 Skip 后仍黑屏，同次日志已有 `stop` 和
   `Movie playback finished`。备用 GLES1-on-GL2 在本机 EGL 上无法
   建立上下文，未获得另一渲染路径的对照画面。
+- DRIVER-002 PASS（真机画面验证）。黑屏根因是 Sharegroup 内的
+  framebuffer object 共享：主线程在 context A 里 `glGenFramebuffers`，
+  把 `renderbufferStorage:fromDrawable:` 得到的 renderbuffer 作颜色附件，
+  再建 320×480 的 `GL_DEPTH_COMPONENT16_OES` 深度附件；渲染线程在
+  context B（`initWithAPI:sharegroup:` 传入 context A）里直接
+  `glBindFramebufferOES(1)` 绘制。原生 GLES 的 FBO 不跨 context 共享，
+  context B 里的名字 1 是空对象，`glCheckFramebufferStatus` 返回
+  `0x8CD7`（INCOMPLETE_MISSING_ATTACHMENT），随后每个 `glClear` /
+  `glDrawArrays` 都报 `0x506`（INVALID_FRAMEBUFFER_OPERATION），
+  视频期间和视频之后都是黑屏，与 Skip 无关（`--print-fps` 显示渲染线程
+  恢复后 55 FPS，只是在往坏掉的 FBO 里画）。
+  修复：`gles_guest.rs` 按 sharegroup 记录每个 framebuffer 名字的附件
+  配置（颜色/深度/模板，renderbuffer 或 texture），其它 context 绑定同名
+  framebuffer 时重放附件并按版本号缓存；新增 `--trace-fbo` 诊断开关，
+  `--trace-gl-errors` 遇到 0x506 时同时打印绑定的 framebuffer 和完整性
+  状态。真机复测：启动无 0x506，视频播放正常，结束后进入 Driver 标题
+  画面（「スクリーンにタッチして下さい」）。用户仍需触摸验证主菜单。
 
 ### B01 第一轮修复和复测
 
@@ -381,7 +398,7 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 - Inotia 2 角色命名：输入、退格、确认后名字带进游戏（INOTIA2-003）。
 - 红警 iPad/iPhone 版背景音乐是否恢复，含 48 kHz 的
   `JapanCombat2Triumphal.mp3`（RA-003）。
-- Driver 点 Skip 后能否进主菜单（DRIVER-001 待复测）。
+- Driver 标题画面触摸后能否进主菜单与游玩（DRIVER-002 已确认视频结束进标题）。
 - Real Racing 2 / 3 真机评级。
 - Dungeon Hunter 2、9mm、Sacred Odyssey 的存档与长时间运行。
 - 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。

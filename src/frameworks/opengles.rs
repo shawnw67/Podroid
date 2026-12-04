@@ -31,6 +31,34 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     function_exports: &[gles_guest::FUNCTIONS, eagl::FUNCTIONS],
 };
 
+/// One attachment of an emulated sharegroup-wide framebuffer object.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SharedFramebufferAttachment {
+    Renderbuffer(GLuint),
+    Texture {
+        texture: GLuint,
+        target: GLenum,
+        level: GLint,
+    },
+}
+
+/// Attachment setup for one framebuffer object name within a sharegroup.
+///
+/// Native OpenGL ES keeps framebuffer objects per-context, but many iPhone OS
+/// games (e.g. Driver) create their framebuffer in one context of a sharegroup
+/// and render through it from another. Apple's implementation tolerates that,
+/// so the attachments are recorded here and replayed into each context that
+/// binds the same name (see `gles_guest`'s shared-framebuffer helpers).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedFramebuffer {
+    /// Bumped whenever an attachment changes; contexts compare it to know
+    /// whether their native framebuffer object is still up to date.
+    pub version: u64,
+    pub color: Option<SharedFramebufferAttachment>,
+    pub depth: Option<SharedFramebufferAttachment>,
+    pub stencil: Option<SharedFramebufferAttachment>,
+}
+
 #[derive(Default)]
 pub struct State {
     pub(crate) p2g_wide: p2g_wide::State,
@@ -83,6 +111,13 @@ pub struct State {
     /// Last guest renderbuffer dimensions `(width, height)` allocated via
     /// `renderbufferStorage:fromDrawable:` for each `CAEAGLLayer`.
     pub(crate) drawable_renderbuffer_sizes: std::collections::HashMap<crate::objc::id, (u32, u32)>,
+    /// Framebuffer attachments recorded for each `(sharegroup, context, name)`
+    /// so a context that never configured a name itself can borrow another
+    /// context's configuration. See [SharedFramebuffer].
+    pub(crate) shared_framebuffers: std::collections::HashMap<(usize, usize, GLuint), SharedFramebuffer>,
+    /// Last [SharedFramebuffer] version each context's native framebuffer was
+    /// synchronised with, keyed by `(context, framebuffer name)`.
+    pub(crate) shared_framebuffer_versions: std::collections::HashMap<(usize, GLuint), u64>,
 }
 impl State {
     fn current_ctx_for_thread(&mut self, thread: crate::ThreadId) -> &mut Option<crate::objc::id> {
@@ -108,6 +143,13 @@ impl State {
                 buffer
             }
         }
+    }
+
+    pub fn bound_framebuffer(&self, thread: crate::ThreadId) -> GLuint {
+        self.bound_framebuffers
+            .get(&thread)
+            .copied()
+            .unwrap_or_default()
     }
 
     pub fn set_bound_framebuffer(&mut self, thread: crate::ThreadId, framebuffer: GLuint) {

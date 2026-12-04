@@ -176,6 +176,10 @@ pub struct Options {
     pub trace_gl_errors: bool,
     /// Log every OpenGL ES call made by the guest. Diagnostic only.
     pub verbose_gles: bool,
+    /// Log framebuffer/renderbuffer setup calls made by the guest, and the
+    /// bound framebuffer's status whenever a GL_INVALID_FRAMEBUFFER_OPERATION
+    /// error is traced. Diagnostic only.
+    pub trace_fbo: bool,
     /// Create an OpenGL ES 2.0 context when an app asks for ES 1.1, for apps
     /// that ask for ES 1.1 but use the ES 2.0 shader entry points.
     pub prefer_gles2_context: bool,
@@ -257,6 +261,7 @@ impl Default for Options {
             ignore_gl_errors: false,
             trace_gl_errors: false,
             verbose_gles: false,
+            trace_fbo: false,
             prefer_gles2_context: false,
             force_gles1_context: false,
             fix_texture_min_filter: cfg!(target_os = "android"),
@@ -651,6 +656,8 @@ impl Options {
             self.trace_gl_errors = true;
         } else if arg == "--verbose-gles" {
             self.verbose_gles = true;
+        } else if arg == "--trace-fbo" {
+            self.trace_fbo = true;
         } else if arg == "--prefer-gles2-context" {
             self.prefer_gles2_context = true;
         } else if arg == "--force-gles1-context" {

@@ -101,6 +101,199 @@ fn pvrtc_subimage_matches_level(
     )
 }
 
+/// Rate-limited logging for `--trace-fbo`: shows how the app sets up its
+/// framebuffers/renderbuffers without drowning the log in a long session.
+fn fbo_trace_state(env: &mut Environment) -> String {
+    let ctx = *env
+        .framework_state
+        .opengles
+        .current_ctx_for_thread(env.current_thread);
+    format!("thread={} ctx={:?}", env.current_thread, ctx)
+}
+
+fn trace_fbo_enabled(env: &Environment) -> bool {
+    if !env.options.trace_fbo {
+        return false;
+    }
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 500
+}
+
+/// For `--trace-gl-errors`: a call failed with
+/// `GL_INVALID_FRAMEBUFFER_OPERATION`, so log which framebuffer was bound and
+/// whether the driver considers it complete. Without this the trace only says
+/// which call failed, not which target was unusable.
+fn log_incomplete_framebuffer(gles: &mut dyn GLES) {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n >= 30 && !n.is_multiple_of(500) {
+        return;
+    }
+    unsafe {
+        let mut framebuffer: GLint = 0;
+        gles.GetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &mut framebuffer);
+        let status = gles.CheckFramebufferStatus(0x8D40 /* GL_FRAMEBUFFER */);
+        let mut color_type: GLint = 0;
+        gles.GetFramebufferAttachmentParameterivOES(
+            0x8D40,
+            0x8CE0, /* GL_COLOR_ATTACHMENT0 */
+            0x8CD0, /* GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE */
+            &mut color_type,
+        );
+        let mut color_name: GLint = 0;
+        gles.GetFramebufferAttachmentParameterivOES(
+            0x8D40,
+            0x8CE0,
+            0x8CD1, /* GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME */
+            &mut color_name,
+        );
+        // Drain errors raised by the queries so the guest doesn't inherit them.
+        while gles.GetError() != 0 {}
+        log!(
+            "[--trace-gl-errors]   bound framebuffer {:#x}, status {:#x}, \
+             color attachment type {:#x} name {} (incomplete count {})",
+            framebuffer,
+            status,
+            color_type,
+            color_name,
+            n
+        );
+    }
+}
+
+/// `(sharegroup, context)` of the calling thread's current EAGL context, for
+/// the sharegroup-wide framebuffer emulation below.
+fn current_sharegroup(env: &mut Environment) -> Option<(usize, usize)> {
+    let ctx = (*env
+        .framework_state
+        .opengles
+        .current_ctx_for_thread(env.current_thread))?;
+    let key = {
+        let host = env.objc.borrow::<super::eagl::EAGLContextHostObject>(ctx);
+        super::eagl::sharegroup_key(host)
+    };
+    Some((key, ctx.to_bits() as usize))
+}
+
+/// Record a guest attachment change so other contexts of the same sharegroup
+/// can reproduce it (see [super::SharedFramebuffer]).
+fn record_shared_framebuffer_attachment(
+    env: &mut Environment,
+    attachment: GLenum,
+    value: Option<super::SharedFramebufferAttachment>,
+) {
+    let framebuffer = env
+        .framework_state
+        .opengles
+        .bound_framebuffer(env.current_thread);
+    if framebuffer == 0 {
+        return;
+    }
+    let Some((group, ctx)) = current_sharegroup(env) else {
+        return;
+    };
+    let state = env
+        .framework_state
+        .opengles
+        .shared_framebuffers
+        .entry((group, ctx, framebuffer))
+        .or_default();
+    match attachment {
+        gles11::COLOR_ATTACHMENT0_OES => state.color = value,
+        gles11::DEPTH_ATTACHMENT_OES => state.depth = value,
+        gles11::STENCIL_ATTACHMENT_OES => state.stencil = value,
+        _ => return,
+    }
+    state.version += 1;
+    let version = state.version;
+    env.framework_state
+        .opengles
+        .shared_framebuffer_versions
+        .insert((ctx, framebuffer), version);
+}
+
+/// Attachments one context still has to replay into its native framebuffer.
+struct SharedFramebufferSync {
+    key: (usize, GLuint),
+    version: u64,
+    attachments: [(GLenum, Option<super::SharedFramebufferAttachment>); 3],
+}
+
+/// Work out whether `framebuffer`'s recorded attachments need replaying into
+/// the calling thread's context.
+fn shared_framebuffer_sync_plan(
+    env: &mut Environment,
+    framebuffer: GLuint,
+) -> Option<SharedFramebufferSync> {
+    if framebuffer == 0 {
+        return None;
+    }
+    let (group, ctx) = current_sharegroup(env)?;
+    let record = {
+        let shared = &env.framework_state.opengles.shared_framebuffers;
+        match shared.get(&(group, ctx, framebuffer)) {
+            // This context configured the name itself: use its own setup.
+            Some(record) => record.clone(),
+            // Otherwise borrow the setup from a sibling context of the same
+            // sharegroup (Driver creates its FBO in one context and renders
+            // through it from another).
+            None => shared
+                .iter()
+                .find(|((g, c, n), _)| *g == group && *n == framebuffer && *c != ctx)
+                .map(|(_, record)| record.clone())?,
+        }
+    };
+    if env
+        .framework_state
+        .opengles
+        .shared_framebuffer_versions
+        .get(&(ctx, framebuffer))
+        == Some(&record.version)
+    {
+        return None;
+    }
+    Some(SharedFramebufferSync {
+        key: (ctx, framebuffer),
+        version: record.version,
+        attachments: [
+            (gles11::COLOR_ATTACHMENT0_OES, record.color),
+            (gles11::DEPTH_ATTACHMENT_OES, record.depth),
+            (gles11::STENCIL_ATTACHMENT_OES, record.stencil),
+        ],
+    })
+}
+
+unsafe fn apply_shared_framebuffer(gles: &mut dyn GLES, sync: &SharedFramebufferSync) {
+    for (attachment, value) in sync.attachments {
+        match value {
+            Some(super::SharedFramebufferAttachment::Renderbuffer(renderbuffer)) => gles
+                .FramebufferRenderbufferOES(
+                    gles11::FRAMEBUFFER_OES,
+                    attachment,
+                    gles11::RENDERBUFFER_OES,
+                    renderbuffer,
+                ),
+            Some(super::SharedFramebufferAttachment::Texture {
+                texture,
+                target,
+                level,
+            }) => gles.FramebufferTexture2DOES(
+                gles11::FRAMEBUFFER_OES,
+                attachment,
+                target,
+                texture,
+                level,
+            ),
+            None => gles.FramebufferRenderbufferOES(
+                gles11::FRAMEBUFFER_OES,
+                attachment,
+                gles11::RENDERBUFFER_OES,
+                0,
+            ),
+        }
+    }
+}
+
 #[track_caller]
 pub(super) fn with_ctx_and_mem<T, U: Default>(env: &mut Environment, f: T) -> U
 where
@@ -167,6 +360,9 @@ where
                 caller.file(),
                 caller.line()
             );
+            if err == 0x506 {
+                log_incomplete_framebuffer(gles.as_mut());
+            }
         }
     }
     drop(gles);
@@ -237,6 +433,9 @@ where
                 caller.file(),
                 caller.line()
             );
+            if err == 0x506 {
+                log_incomplete_framebuffer(gles.as_mut());
+            }
         }
     }
     drop(gles);
@@ -297,6 +496,9 @@ where
                 caller.file(),
                 caller.line()
             );
+            if err == 0x506 {
+                log_incomplete_framebuffer(gles.as_mut());
+            }
         }
     }
     drop(gles);
@@ -4060,6 +4262,13 @@ fn glMultiTexCoord4x(
 }
 
 fn glGenFramebuffersOES(env: &mut Environment, n: GLsizei, framebuffers: MutPtr<GLuint>) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glGenFramebuffersOES(n={})",
+            fbo_trace_state(env),
+            n
+        );
+    }
     if env
         .framework_state
         .opengles
@@ -4079,6 +4288,13 @@ fn glGenFramebuffersOES(env: &mut Environment, n: GLsizei, framebuffers: MutPtr<
     })
 }
 fn glGenRenderbuffersOES(env: &mut Environment, n: GLsizei, renderbuffers: MutPtr<GLuint>) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glGenRenderbuffersOES(n={})",
+            fbo_trace_state(env),
+            n
+        );
+    }
     if env
         .framework_state
         .opengles
@@ -4136,6 +4352,14 @@ fn bioshock_framebuffer(env: &mut Environment, framebuffer: GLuint) -> GLuint {
 }
 
 fn glBindFramebufferOES(env: &mut Environment, target: GLenum, framebuffer: GLuint) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glBindFramebufferOES(target={:#x}, framebuffer={})",
+            fbo_trace_state(env),
+            target,
+            framebuffer
+        );
+    }
     let framebuffer = bioshock_framebuffer(env, framebuffer);
     let thread = env.current_thread;
     env.framework_state
@@ -4155,8 +4379,12 @@ fn glBindFramebufferOES(env: &mut Environment, target: GLenum, framebuffer: GLui
         .framework_state
         .opengles
         .scale_hack_applies_to_viewport(thread);
+    let shared_sync = shared_framebuffer_sync_plan(env, framebuffer);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.BindFramebufferOES(target, framebuffer);
+        if let Some(sync) = &shared_sync {
+            apply_shared_framebuffer(gles, sync);
+        }
         if let Some((x, y, width, height)) = viewport {
             if apply_scale_hack {
                 gles.Viewport(x * factor, y * factor, width * factor, height * factor)
@@ -4165,9 +4393,23 @@ fn glBindFramebufferOES(env: &mut Environment, target: GLenum, framebuffer: GLui
             }
         }
     });
+    if let Some(sync) = shared_sync {
+        env.framework_state
+            .opengles
+            .shared_framebuffer_versions
+            .insert(sync.key, sync.version);
+    }
     super::p2g_wide::bind_frame(env, framebuffer);
 }
 fn glBindRenderbufferOES(env: &mut Environment, target: GLenum, renderbuffer: GLuint) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glBindRenderbufferOES(target={:#x}, renderbuffer={})",
+            fbo_trace_state(env),
+            target,
+            renderbuffer
+        );
+    }
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.BindRenderbufferOES(target, renderbuffer)
     });
@@ -4180,6 +4422,16 @@ fn glRenderbufferStorageOES(
     width: GLsizei,
     height: GLsizei,
 ) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glRenderbufferStorageOES(target={:#x}, format={:#x}, {}x{})",
+            fbo_trace_state(env),
+            target,
+            internalformat,
+            width,
+            height
+        );
+    }
     let factor = env.options.scale_hack.get() as GLsizei;
     let (width, height) = (width * factor, height * factor);
     let (width, height) = super::p2g_wide::storage(env, internalformat, width, height);
@@ -4194,6 +4446,15 @@ fn glFramebufferRenderbufferOES(
     renderbuffertarget: GLenum,
     renderbuffer: GLuint,
 ) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glFramebufferRenderbufferOES(target={:#x}, attachment={:#x}, renderbuffer={})",
+            fbo_trace_state(env),
+            target,
+            attachment,
+            renderbuffer
+        );
+    }
     if attachment == gles11::COLOR_ATTACHMENT0_OES {
         // Renderbuffers are enlarged by the scale hack, so a viewport aimed at
         // this framebuffer should be scaled as usual.
@@ -4273,6 +4534,17 @@ fn glFramebufferRenderbufferOES(
             while gles.GetError() != 0 {}
         }
     });
+    record_shared_framebuffer_attachment(
+        env,
+        attachment,
+        if renderbuffer == 0 {
+            None
+        } else {
+            Some(super::SharedFramebufferAttachment::Renderbuffer(
+                renderbuffer,
+            ))
+        },
+    );
     super::p2g_wide::attach(env, attachment, renderbuffer);
 }
 fn glFramebufferTexture2DOES(
@@ -4283,6 +4555,17 @@ fn glFramebufferTexture2DOES(
     texture: GLuint,
     level: i32,
 ) {
+    if trace_fbo_enabled(env) {
+        log!(
+            "[--trace-fbo] ({}) glFramebufferTexture2DOES(target={:#x}, attachment={:#x}, textarget={:#x}, texture={}, level={})",
+            fbo_trace_state(env),
+            target,
+            attachment,
+            textarget,
+            texture,
+            level
+        );
+    }
     if attachment == gles11::COLOR_ATTACHMENT0_OES {
         let thread = env.current_thread;
         env.framework_state
@@ -4292,6 +4575,19 @@ fn glFramebufferTexture2DOES(
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.FramebufferTexture2DOES(target, attachment, textarget, texture, level)
     });
+    record_shared_framebuffer_attachment(
+        env,
+        attachment,
+        if texture == 0 {
+            None
+        } else {
+            Some(super::SharedFramebufferAttachment::Texture {
+                texture,
+                target: textarget,
+                level,
+            })
+        },
+    );
     super::p2g_wide::attach(env, attachment, 0);
 }
 fn glGetFramebufferAttachmentParameterivOES(

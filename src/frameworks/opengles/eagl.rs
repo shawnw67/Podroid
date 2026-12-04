@@ -504,6 +504,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.framework_state.opengles.current_ctx_for_thread(env.current_thread).unwrap_or(nil)
 }
 + (bool)setCurrentContext:(id)context { // EAGLContext*
+    log_dbg!(
+        "[EAGL] setCurrentContext({:?}) on thread {} (previous {:?})",
+        context,
+        env.current_thread,
+        env.framework_state
+            .opengles
+            .current_ctx_for_thread(env.current_thread)
+    );
     retain(env, context);
 
     let current_ctx = env.framework_state.opengles.current_ctx_for_thread(env.current_thread);
@@ -523,6 +531,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithAPI:(EAGLRenderingAPI)api sharegroup:(id)group {
+    log_dbg!(
+        "[EAGL] initWithAPI:{} sharegroup:{:?} -> {:?} (thread {})",
+        api,
+        group,
+        this,
+        env.current_thread
+    );
     if api == kEAGLRenderingAPIOpenGLES3 && !es3_is_supported() {
         // Apps fall back to OpenGL ES 2.0, like on devices without ES 3.0.
         log!("App requested EAGL initWithAPI:3, returning nil as OpenGL ES 3.0 isn't supported on this host");
