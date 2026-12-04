@@ -44,6 +44,7 @@ pub enum AudioFormat {
         is_little_endian: bool,
     },
     MpegLayer3,
+    Mpeg4Aac,
 }
 /// Fields have the same meanings as in the Core Audio Format's
 /// Audio Description chunk, which is in turn similar to Core Audio Types'
@@ -94,6 +95,7 @@ enum AudioFileInner {
     Wave(hound::WavReader<Cursor<Vec<u8>>>),
     Symphonia(symphonia_formats::SymphoniaDecodedToPcm),
     CompressedMp3(CompressedPackets),
+    CompressedAac(CompressedPackets),
 }
 
 impl AudioFile {
@@ -166,6 +168,18 @@ impl AudioFile {
         // are immediately decoding the entire file to PCM and acting as if
         // it's a PCM file, simply because because this is easier. Full MP3
         // support would require a lot of changes in Audio Toolbox.
+        } else if bytes.starts_with(b"caff") {
+            match Self::read_aac_packets_from_vec(bytes) {
+                Ok(file) => Ok(file),
+                Err(bytes) => {
+                    if let Ok(pcm) = symphonia_formats::decode_symphonia_to_pcm(Cursor::new(bytes))
+                    {
+                        Ok(AudioFile(AudioFileInner::Symphonia(pcm), user_data))
+                    } else {
+                        Err(AudioFileOpenError::FileDecodeError)
+                    }
+                }
+            }
         } else if let Ok(pcm) = symphonia_formats::decode_symphonia_to_pcm(Cursor::new(bytes)) {
             Ok(AudioFile(AudioFileInner::Symphonia(pcm), user_data))
         } else {
@@ -224,6 +238,14 @@ impl AudioFile {
                 channels_per_frame: packets.channels_per_frame,
                 bits_per_channel: 0,
             },
+            AudioFileInner::CompressedAac(ref packets) => AudioDescription {
+                sample_rate: packets.sample_rate,
+                format: AudioFormat::Mpeg4Aac,
+                bytes_per_packet: 0,
+                frames_per_packet: packets.frames_per_packet,
+                channels_per_frame: packets.channels_per_frame,
+                bits_per_channel: 0,
+            },
         }
     }
 
@@ -260,6 +282,7 @@ impl AudioFile {
                 ..
             }) => bytes.len() as u64,
             AudioFileInner::CompressedMp3(ref packets) => packets.byte_count(),
+            AudioFileInner::CompressedAac(ref packets) => packets.byte_count(),
         }
     }
 
@@ -271,6 +294,7 @@ impl AudioFile {
                 self.byte_count() / u64::from(self.packet_size_fixed())
             }
             AudioFileInner::CompressedMp3(ref packets) => packets.packet_count(),
+            AudioFileInner::CompressedAac(ref packets) => packets.packet_count(),
         }
     }
 
@@ -283,6 +307,7 @@ impl AudioFile {
     pub fn packet_size_upper_bound(&self) -> u32 {
         match self.0 {
             AudioFileInner::CompressedMp3(ref packets) => packets.packet_size_upper_bound(),
+            AudioFileInner::CompressedAac(ref packets) => packets.packet_size_upper_bound(),
             _ => self.packet_size_fixed(),
         }
     }
@@ -340,7 +365,118 @@ impl AudioFile {
                 Ok(bytes_to_read)
             }
             AudioFileInner::CompressedMp3(ref packets) => packets.read_bytes(offset, buffer),
+            AudioFileInner::CompressedAac(ref packets) => packets.read_bytes(offset, buffer),
         }
+    }
+
+    /// Parses a CAF file holding AAC into its compressed packets, so guests
+    /// that feed them to an AudioQueue (FMOD's CodecAudioQueue does) get the
+    /// same view of the file as on a real device. Returns `Err(bytes)` when
+    /// the input is not AAC-in-CAF, so callers can fall back.
+    pub fn read_aac_packets_from_vec(bytes: Vec<u8>) -> Result<Self, Vec<u8>> {
+        if bytes.get(..8) != Some(b"caff\0\x01\0\0") {
+            return Err(bytes);
+        }
+
+        let mut sample_rate = 0.0f64;
+        let mut channels: u32 = 0;
+        let mut frames_per_packet: u32 = 0;
+        let mut packet_sizes: Vec<u32> = Vec::new();
+        let mut magic_cookie: Vec<u8> = Vec::new();
+        let mut data: Option<&[u8]> = None;
+
+        let mut offset = 8usize;
+        while offset + 12 <= bytes.len() {
+            let id = &bytes[offset..offset + 4];
+            let size = i64::from_be_bytes(bytes[offset + 4..offset + 12].try_into().unwrap());
+            let start = offset + 12;
+            let end = if size < 0 {
+                bytes.len()
+            } else {
+                match usize::try_from(size)
+                    .ok()
+                    .and_then(|s| start.checked_add(s))
+                {
+                    Some(end) if end <= bytes.len() => end,
+                    _ => return Err(bytes),
+                }
+            };
+            let payload = &bytes[start..end];
+            match id {
+                b"desc" if payload.len() >= 32 => {
+                    sample_rate = f64::from_be_bytes(payload[..8].try_into().unwrap());
+                    let format_id = u32::from_be_bytes(payload[8..12].try_into().unwrap());
+                    if format_id != u32::from_be_bytes(*b"aac ") {
+                        return Err(bytes);
+                    }
+                    frames_per_packet = u32::from_be_bytes(payload[20..24].try_into().unwrap());
+                    channels = u32::from_be_bytes(payload[24..28].try_into().unwrap());
+                }
+                b"pakt" if payload.len() >= 24 => {
+                    let packet_count =
+                        i64::from_be_bytes(payload[..8].try_into().unwrap()).max(0) as usize;
+                    let mut pos = 24usize;
+                    packet_sizes.reserve(packet_count);
+                    for _ in 0..packet_count {
+                        let mut value: u64 = 0;
+                        let mut read_any = false;
+                        while pos < payload.len() {
+                            let byte = payload[pos];
+                            pos += 1;
+                            read_any = true;
+                            value = (value << 7) | u64::from(byte & 0x7f);
+                            if byte & 0x80 == 0 {
+                                break;
+                            }
+                        }
+                        if !read_any {
+                            break;
+                        }
+                        packet_sizes.push(u32::try_from(value).unwrap_or(u32::MAX));
+                    }
+                }
+                b"data" if payload.len() >= 4 => {
+                    // The payload starts with a 32-bit edit count.
+                    data = Some(&payload[4..]);
+                }
+                b"kuki" => magic_cookie = payload.to_vec(),
+                _ => {}
+            }
+            offset = end;
+        }
+
+        let Some(data) = data else {
+            return Err(bytes);
+        };
+        if packet_sizes.is_empty() || channels == 0 || frames_per_packet == 0 {
+            return Err(bytes);
+        }
+
+        let mut packet_bytes = Vec::with_capacity(data.len());
+        let mut packet_offsets = Vec::with_capacity(packet_sizes.len() + 1);
+        packet_offsets.push(0usize);
+        for size in packet_sizes {
+            let size = size as usize;
+            if packet_bytes.len() + size > data.len() {
+                return Err(bytes);
+            }
+            let start = packet_bytes.len();
+            packet_bytes.extend_from_slice(&data[start..start + size]);
+            packet_offsets.push(packet_bytes.len());
+        }
+        // Ignore any trailing padding after the last packet.
+
+        Ok(AudioFile(
+            AudioFileInner::CompressedAac(CompressedPackets {
+                sample_rate,
+                channels_per_frame: channels,
+                frames_per_packet,
+                packet_bytes,
+                packet_offsets,
+                magic_cookie,
+            }),
+            caf_user_data(&bytes),
+        ))
     }
 
     /// Parses an MP3 byte buffer into its compressed MPEG Layer III frame
@@ -468,16 +604,24 @@ impl AudioFile {
         ))
     }
 
+    pub fn magic_cookie(&self) -> Option<&[u8]> {
+        self.compressed_packets()
+            .map(|packets| packets.magic_cookie.as_slice())
+            .filter(|cookie| !cookie.is_empty())
+    }
+
     pub fn compressed_packets(&self) -> Option<&CompressedPackets> {
         match self.0 {
-            AudioFileInner::CompressedMp3(ref packets) => Some(packets),
+            AudioFileInner::CompressedMp3(ref packets)
+            | AudioFileInner::CompressedAac(ref packets) => Some(packets),
             _ => None,
         }
     }
 
     pub fn estimated_duration(&self) -> f64 {
         match self.0 {
-            AudioFileInner::CompressedMp3(ref packets) => {
+            AudioFileInner::CompressedMp3(ref packets)
+            | AudioFileInner::CompressedAac(ref packets) => {
                 packets.packet_count() as f64 * f64::from(packets.frames_per_packet)
                     / packets.sample_rate
             }

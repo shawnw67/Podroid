@@ -1273,6 +1273,18 @@ pub(super) fn property_size(property_id: AudioFilePropertyID) -> GuestUSize {
     }
 }
 
+fn magic_cookie_size(env: &mut Environment, audio_file: AudioFileID) -> Option<u32> {
+    let host_object = State::get(&mut env.framework_state)
+        .audio_files
+        .get(&audio_file)?;
+    match host_object {
+        AudioFileHostObject::Real(file) => file
+            .magic_cookie()
+            .and_then(|cookie| u32::try_from(cookie.len()).ok()),
+        _ => None,
+    }
+}
+
 fn AudioFileGetPropertyInfo(
     env: &mut Environment,
     in_audio_file: AudioFileID,
@@ -1281,6 +1293,18 @@ fn AudioFileGetPropertyInfo(
     is_writable: MutPtr<u32>,
 ) -> OSStatus {
     return_if_null!(in_audio_file);
+
+    if in_property_id == kAudioFilePropertyMagicCookieData {
+        if let Some(size) = magic_cookie_size(env, in_audio_file) {
+            if !out_data_size.is_null() {
+                env.mem.write(out_data_size, size);
+            }
+            if !is_writable.is_null() {
+                env.mem.write(is_writable, 0);
+            }
+            return kAudioFileSuccess;
+        }
+    }
 
     if in_property_id == kAudioFilePropertyMagicCookieData
         || in_property_id == kAudioFilePropertyChannelLayout
@@ -1328,6 +1352,29 @@ pub fn AudioFileGetProperty(
         return paramErr;
     }
 
+    if in_property_id == kAudioFilePropertyMagicCookieData {
+        if let Some(cookie) = {
+            let host_object = State::get(&mut env.framework_state)
+                .audio_files
+                .get(&in_audio_file);
+            match host_object {
+                Some(AudioFileHostObject::Real(file)) => file.magic_cookie().map(<[u8]>::to_vec),
+                _ => None,
+            }
+        } {
+            let size = cookie.len() as u32;
+            if env.mem.read(io_data_size) < size {
+                return kAudioFileBadPropertySizeError;
+            }
+            env.mem.write(io_data_size, size);
+            if !out_property_data.is_null() {
+                env.mem
+                    .bytes_at_mut(out_property_data.cast(), size)
+                    .copy_from_slice(&cookie);
+            }
+            return kAudioFileSuccess;
+        }
+    }
     let required_size = property_size(in_property_id);
     if required_size == 0 {
         return kAudioFileUnsupportedPropertyError;

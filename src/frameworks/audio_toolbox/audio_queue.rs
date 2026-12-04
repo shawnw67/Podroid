@@ -75,6 +75,7 @@ struct AudioQueueHostObject {
     /// silence must not be written off as PCM before any music arrives.
     mp3_probe_failures: u8,
     mp3_decoder: Option<FrameDecoder>,
+    aac_decoder: Option<FrameDecoder>,
     callback_proc: AudioQueueOutputCallback,
     callback_user_data: MutVoidPtr,
     /// Weak reference
@@ -207,6 +208,7 @@ pub fn AudioQueueNewOutput(
         mp3_detected: None,
         mp3_probe_failures: 0,
         mp3_decoder: None,
+        aac_decoder: None,
         callback_proc: in_callback_proc,
         callback_user_data: in_user_data,
         run_loop: in_callback_run_loop,
@@ -314,6 +316,11 @@ fn AudioQueueAllocateBufferWithPacketDescriptions(
     in_number_packet_desc: GuestUSize,
     out_buffer: MutPtr<AudioQueueBufferRef>,
 ) -> OSStatus {
+    log!(
+        "[AQ] AllocateBufferWithDescs size={} descs={}",
+        in_buffer_byte_size,
+        in_number_packet_desc
+    );
     if in_number_packet_desc == 0 {
         return AudioQueueAllocateBuffer(env, in_aq, in_buffer_byte_size, out_buffer);
     }
@@ -648,6 +655,16 @@ pub fn is_supported_audio_format(format: &AudioStreamBasicDescription) -> bool {
         }
         _ => false,
     }
+}
+
+/// Formats the AudioQueue playback path can decode itself (PCM/IMA4 plus the
+/// compressed MPEG formats handled by [FrameDecoder]).
+pub fn is_decodable_queue_format(format: &AudioStreamBasicDescription) -> bool {
+    is_supported_audio_format(format)
+        || format.format_id == kAudioFormatMPEG4AAC
+        || format.format_id == kAudioFormatMPEGLayer3
+        || format.format_id == fourcc(b"aac ")
+        || format.format_id == fourcc(b".mp3")
 }
 
 /// Decode an [AudioQueueBuffer] or [super::audio_unit::AudioBuffer]'s content
@@ -985,7 +1002,7 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<(), 
 
     let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
 
-    if !is_supported_audio_format(&host_object.format) {
+    if !is_decodable_queue_format(&host_object.format) {
         return Err(());
     }
 
@@ -1063,6 +1080,66 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<(), 
             al_buffer
         });
 
+        let is_aac_like = host_object.requested_format_id == kAudioFormatMPEG4AAC
+            || host_object.requested_format_id == fourcc(b"aac ");
+        let decoded_aac = if is_aac_like {
+            let raw = env.mem.bytes_at(
+                next_buffer.audio_data.cast(),
+                next_buffer.audio_data_byte_size,
+            );
+            let descs = host_object.enqueued_packet_descs.remove(&next_buffer_ref);
+            if host_object.aac_decoder.is_none() {
+                host_object.aac_decoder = FrameDecoder::new_aac(
+                    host_object.format.sample_rate as u32,
+                    host_object.format.channels_per_frame,
+                );
+            }
+            let mut pcm = Vec::new();
+            let mut rate = 0u32;
+            let mut channels = 0u32;
+            if let Some(decoder) = host_object.aac_decoder.as_mut() {
+                if let Some(descs) = descs {
+                    for desc in descs {
+                        let start = desc.mStartOffset.max(0) as usize;
+                        let len = desc.mDataByteSize as usize;
+                        if let Some(pkt) = raw.get(start..start.saturating_add(len)) {
+                            if let Some((frame_pcm, frame_rate, frame_channels)) =
+                                decoder.decode_frame(pkt)
+                            {
+                                rate = frame_rate;
+                                channels = frame_channels;
+                                pcm.extend_from_slice(frame_pcm);
+                            }
+                        }
+                    }
+                } else if !raw.is_empty() {
+                    if let Some((frame_pcm, frame_rate, frame_channels)) = decoder.decode_frame(raw)
+                    {
+                        rate = frame_rate;
+                        channels = frame_channels;
+                        pcm.extend_from_slice(frame_pcm);
+                    }
+                }
+            }
+            if pcm.is_empty() {
+                log_dbg!("AudioQueue {:?}: AAC buffer had no decodable frames", in_aq);
+                Some((
+                    al::AL_FORMAT_STEREO16,
+                    host_object.format.sample_rate as ALsizei,
+                    vec![0u8; 1024],
+                ))
+            } else {
+                let al_format = if channels == 1 {
+                    al::AL_FORMAT_MONO16
+                } else {
+                    al::AL_FORMAT_STEREO16
+                };
+                Some((al_format, rate as ALsizei, pcm))
+            }
+        } else {
+            None
+        };
+
         let is_mp3_like = (host_object.requested_format_id == fourcc(b".mp3")
             || host_object.requested_format_id == kAudioFormatMPEGLayer3)
             && host_object.mp3_detected != Some(false);
@@ -1098,7 +1175,7 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<(), 
             None
         };
 
-        let (al_format, al_frequency, data) = match decoded_mp3 {
+        let (al_format, al_frequency, data) = match decoded_aac.or(decoded_mp3) {
             Some(decoded) => decoded,
             // A queue we already know carries MPEG audio sometimes gets a
             // buffer with no complete frame in it. Play a moment of silence
@@ -1340,7 +1417,7 @@ pub fn AudioQueueStart(
 
     host_object.is_running = AudioQueueIsRunning::Running;
 
-    if is_supported_audio_format(&host_object.format) {
+    if is_decodable_queue_format(&host_object.format) {
         if let Some(al_source) = host_object.al_source {
             unsafe { context.SourcePlay(al_source) };
             assert!(unsafe { context.GetError() } == 0);

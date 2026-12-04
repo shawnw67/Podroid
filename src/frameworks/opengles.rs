@@ -114,7 +114,8 @@ pub struct State {
     /// Framebuffer attachments recorded for each `(sharegroup, context, name)`
     /// so a context that never configured a name itself can borrow another
     /// context's configuration. See [SharedFramebuffer].
-    pub(crate) shared_framebuffers: std::collections::HashMap<(usize, usize, GLuint), SharedFramebuffer>,
+    pub(crate) shared_framebuffers:
+        std::collections::HashMap<(usize, usize, GLuint), SharedFramebuffer>,
     /// Last [SharedFramebuffer] version each context's native framebuffer was
     /// synchronised with, keyed by `(context, framebuffer name)`.
     pub(crate) shared_framebuffer_versions: std::collections::HashMap<(usize, GLuint), u64>,

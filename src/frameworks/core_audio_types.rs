@@ -141,6 +141,17 @@ impl AudioStreamBasicDescription {
                 bits_per_channel: 0,
                 _reserved: 0,
             },
+            AudioFormat::Mpeg4Aac => AudioStreamBasicDescription {
+                sample_rate,
+                format_id: kAudioFormatMPEG4AAC,
+                format_flags: 0,
+                bytes_per_packet: 0,
+                frames_per_packet,
+                bytes_per_frame: 0,
+                channels_per_frame,
+                bits_per_channel: 0,
+                _reserved: 0,
+            },
         }
     }
 }

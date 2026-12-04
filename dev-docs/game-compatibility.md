@@ -63,7 +63,8 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 
 | 游戏 | 本地版本 | 切片 | 真机实测评级 / macOS 验证 | 当前任务 |
 | --- | --- | --- | --- | --- |
-| Driver | 1.1.1 | ARMv6 | 真机 **L2**（视频正常播放，结束/Skip 后进入 Driver 标题画面，触摸继续） | 待用户触摸进入主菜单与游玩验证 |
+| Driver | 1.1.1 | ARMv6 | 真机 **L4**（Sharegroup FBO 修复后进入标题与主菜单，开始比赛并实际驾驶，撞墙与引擎音效正常） | 待验证存档与长期稳定性 |
+| Real Racing 2 | 未记录 | ARMv7 | 真机 **L4**（RR2-001 修复后越过加载页进入主菜单，用户确认进入比赛正常） | 待验证赛事音乐、存档与长期稳定性 |
 | Dungeon Hunter 2 | 1.0.0（repack） | ARMv6、ARMv7 | 真机 **L4**（用户操作进入游玩界面，确认一切正常） | 待验证存档、长期稳定性（P0001 已清零） |
 | N.O.V.A. 3 | 1.0.5 | ARMv7 | 真机 **L5**（用户确认进入关卡并能操作，移动射击正常） | 待验证存档和长期稳定性（P0001 已清零） |
 | Modern Combat 4 | 1.2.1 | ARMv7 | 真机 **L4**（进入「任务1 血红峰会」并可战斗；音频断续已修复并试听确认） | 待验证存档与长期稳定性（P0001 曾清零，残留 S0012 待观察） |
@@ -112,7 +113,14 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
   framebuffer 时重放附件并按版本号缓存；新增 `--trace-fbo` 诊断开关，
   `--trace-gl-errors` 遇到 0x506 时同时打印绑定的 framebuffer 和完整性
   状态。真机复测：启动无 0x506，视频播放正常，结束后进入 Driver 标题
-  画面（「スクリーンにタッチして下さい」）。用户仍需触摸验证主菜单。
+  画面；用户触摸后进入主菜单并开始比赛，行驶、撞墙和音效均正常，
+  评级升到 **L4**。
+- DRIVER-003（语言）。这版 Driver 的标题与菜单默认日文。模拟器已按
+  `NSLocale` 上报 `["en"]`，`--preferred-languages=fr` 实测游戏仍全日文，
+  说明它不跟随 iOS 语言：文本在 `texts.bar`（英/法/日等多语言块），
+  前端 `MenuMainT1.swf` 带 `Lang1`–`Lang6` 语言菜单
+  （`FSCommand:en/fr/gr/it/sp/jp`），选择结果存在
+  `Documents/config.dat`。要英文需在游戏内 Options → Language 切换。
 
 ### B01 第一轮修复和复测
 
@@ -392,14 +400,47 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 - 仍未完成：Driver 停在 L2（Skip 黑屏修复待复测），Real Racing 2 /
   Real Racing 3 尚无真机评级。
 
+### 2026-12-04 RR2 加载页卡死修复（RR2-001）
+
+- 现象：开场视频播完后停在 REAL RACING 2 加载页，右下加载标持续旋转
+  但永不进入主菜单；`--print-fps` 只有 2–5 FPS，主客户机线程 100% CPU，
+  10 分钟后截图与 1 分钟时逐字节相同。
+- 定位：`run_inner` 每 2 秒采样客户机 PC，稳定落在
+  `FMOD::CodecAudioQueue::setupAudioQueue`（`0x0025003c`）附近；给
+  AudioQueue 入口加日志后，85 秒内 `AudioQueueNewOutput` 被调用
+  184,658 次，形成「建队列 → 分配两块 buffer → Stop → Start →
+  入队 → Dispose」的紧循环。
+- 根因：菜单音乐是 CAF 容器里的 AAC（`aac `，22050 Hz，2 声道，
+  1024 帧/包）。`AudioFileOpenWithCallbacks` 把文件整体解成 PCM 后再
+  交给 FMOD，属性 `dfmt` 报成 `lpcm`、`pkub` 报成 4 字节、包数按帧数
+  计算；FMOD 因此按「一包 4 字节」反复读取第 0 包，离线渲染请求
+  0 帧，拿不到数据就把队列销毁重建。
+- 修复（均在模拟器侧，未改动游戏文件）：
+  1. `AudioFile` 新增 `CompressedAac`，直接解析 CAF 的 `desc`、`kuki`、
+     `pakt`（VBR 包长用大端 VLQ 编码）和 `data`（跳过 4 字节 edit
+     count），按真实包边界切出 AAC 访问单元。
+  2. `dfmt` 返回 `aac `，`pkub`/包数/字节数均按真实包表回答；
+     `kAudioFilePropertyMagicCookieData` 改为返回 `kuki` 里的 39 字节
+     ESDS cookie（此前一律返回 unsupported）。
+  3. FMOD 因此用 `aac ` 格式创建 AudioQueue，把压缩包入队；已有的
+     `AudioQueueOfflineRender` AAC 分支用 `FrameDecoder::new_aac`
+     逐包解码成 PCM，回调与播放恢复正常。
+- 证据：修复后同一路径只创建 1 个 AudioQueue，入队缓冲 337 字节、
+  `OfflineRender frames=256` 持续输出，成功进入主菜单；用户随后确认
+  进入比赛正常（L4）。
+- 排除项：`3cae90a3` 的 Sharegroup FBO 修复、`e0f923a6` 的音频改动、
+  沙盒存档、网络访问均与本卡死无关（逐项回退或关闭后现象不变）。
+- 待验证：赛事音乐（`RR2_Racing_*` 同为 AAC-CAF）、存档。
+
 ### 待验证
 
 - Inotia 2 默认名字确认后是否还能继续进入游戏（INOTIA2-004）。
 - Inotia 2 角色命名：输入、退格、确认后名字带进游戏（INOTIA2-003）。
 - 红警 iPad/iPhone 版背景音乐是否恢复，含 48 kHz 的
   `JapanCombat2Triumphal.mp3`（RA-003）。
-- Driver 标题画面触摸后能否进主菜单与游玩（DRIVER-002 已确认视频结束进标题）。
-- Real Racing 2 / 3 真机评级。
+- Driver 存档与长时间运行（DRIVER-002/003 已确认标题、主菜单、比赛与音效）。
+- Real Racing 2 进入比赛与赛事音乐（RR2-001 已修加载页卡死，主菜单 L3）；
+  Real Racing 3 真机评级。
 - Dungeon Hunter 2、9mm、Sacred Odyssey 的存档与长时间运行。
 - 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。
 - 各游戏 L3 关卡存档可恢复（本次重启测试已清过应用数据）。
