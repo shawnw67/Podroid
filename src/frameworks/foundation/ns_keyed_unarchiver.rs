@@ -336,7 +336,27 @@ fn unarchive_key(env: &mut Environment, unarchiver: id, key: Uid) -> id {
                     // while holding a reference to the class name, since it
                     // is ultimately owned by ObjC via the host object
                     let class_name = class_name.to_string();
-                    env.objc.get_known_class(&class_name, &mut env.mem)
+                    match env.objc.try_get_known_class(&class_name, &mut env.mem) {
+                        Some(class) => class,
+                        None => {
+                            // Archives written by other emulators can carry
+                            // vendor-prefixed class names for standard
+                            // Foundation types (Podroid writes
+                            // "_Podroid_NSMutableDictionary", for example).
+                            // Real RR3 save files in the wild contain such
+                            // archives, and Apple's unarchiver would simply
+                            // fail to find the class, not abort the process.
+                            let fallback =
+                                class_name.rsplit('_').next().unwrap_or(class_name.as_str());
+                            log!(
+                                "Warning: NSKeyedUnarchiver: unknown class {:?}, \
+                                 falling back to {:?}",
+                                class_name,
+                                fallback
+                            );
+                            env.objc.get_known_class(fallback, &mut env.mem)
+                        }
+                    }
                 };
                 let host_obj = borrow_host_obj(env, unarchiver); // reborrow
 

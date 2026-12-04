@@ -71,6 +71,7 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
 | 艾诺迪亚 3 | 1.4.6 | ARMv7、ARM64 | 真机 **L5**（战斗移动、攻击及存档读取正常） | 待验证其他玩法和长期稳定性 |
 | Sacred Odyssey | 1.0.0 | ARMv7 | 真机 **L4**（用户操作进入游玩界面，确认一切正常） | 待验证存档、长期稳定性 |
 | 9mm | 1.0.3 | ARMv7 | 真机 **L4**（用户操作进入游玩界面，确认一切正常） | 待验证存档、长期稳定性（P0001 已清零） |
+| Real Racing 3 | 4.0.5 | ARMv7 | 真机 **L3**（RR3-001 修复后不再启动崩溃，进入赛车学校引导界面） | 待用户触控进入比赛并验证长期稳定性 |
 
 - COMPAT-B01 PASS。CodeBuddy CLI 2.188.1 在隔离副本制作只读日志摘要，
   用三组模拟输入检查正常情况、未解析符号和明确崩溃。Lead 复核脚本，
@@ -432,15 +433,46 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
   沙盒存档、网络访问均与本卡死无关（逐项回退或关闭后现象不变）。
 - 待验证：赛事音乐（`RR2_Racing_*` 同为 AAC-CAF）、存档。
 
+### 2026-12-04 RR3 启动崩溃修复（RR3-001）
+
+- 现象：Real Racing 3（`com.ea.realracing3.bv` 4.0.5）启动约 45 秒后
+  进程消失，日志尾部为
+  `Panic at src/objc/classes.rs:658: Missing implementation for class
+  _Podroid_NSMutableDictionary!`。
+- 定位：给 `link_class_inner` 的失败分支临时加宿主 backtrace 后，
+  调用链落在 `NSKeyedUnarchiver::unarchive_key`。该类名在
+  `RealRacing3.app` 全 bundle（二进制 + 数据文件，含 UTF-16 形式）中
+  都搜不到，最终在沙盒
+  `PomeHLE_sandbox/com.ea.realracing3.bv/.../Nimble/live/persistence/*.dat`
+  里找到：这些是 Podroid 模拟器写下的归档，`$classname` 带
+  `_Podroid_` 前缀。
+- 根因：未知类名在归档解码路径上直接 panic；Apple 的实现只是找不到
+  类、解码失败，不会终止进程。
+- 修复（模拟器侧）：
+  1. `NSKeyedUnArchiver` 遇到未知类名时先按最后一个 `_` 拆出候选类名
+     （`_Podroid_NSMutableDictionary` → `NSMutableDictionary`）再查，
+     仍找不到才沿用原有的 panic 行为；命中时打 warning 日志。
+  2. `objc_getClass` 改为符合 Apple 语义，未知类返回 `nil` 而非 panic
+     （抗篡改探测会故意查不存在的类）。
+  3. `link_class_inner` 的致命失败分支保留一条宿主 backtrace 日志，
+     便于下次定位调用来源。
+- 证据：同一份 Podroid 存档下重跑，日志出现 12 次
+  `_Podroid_NSMutableDictionary` 和 4 次 `_Podroid_NSMutableArray`
+  的 fallback warning，随后正常继续加载资源，进程存活并进入
+  「赛车学校 / 基础 / 立即开始您的赛车生涯！」引导界面，无 panic。
+- 排除项：类名不是游戏二进制里的字面量，也不是 `objc_getClass`
+  查询路径；只改 `objc_getClass` 返回 `nil` 时崩溃依旧。
+- 待验证：用户触控进入赛道、比赛内表现与存档写入。
+
 ### 待验证
 
+- Real Racing 3 触控进入比赛与长期稳定性（RR3-001 已修启动崩溃，L3）。
 - Inotia 2 默认名字确认后是否还能继续进入游戏（INOTIA2-004）。
 - Inotia 2 角色命名：输入、退格、确认后名字带进游戏（INOTIA2-003）。
 - 红警 iPad/iPhone 版背景音乐是否恢复，含 48 kHz 的
   `JapanCombat2Triumphal.mp3`（RA-003）。
 - Driver 存档与长时间运行（DRIVER-002/003 已确认标题、主菜单、比赛与音效）。
-- Real Racing 2 进入比赛与赛事音乐（RR2-001 已修加载页卡死，主菜单 L3）；
-  Real Racing 3 真机评级。
+- Real Racing 2 进入比赛与赛事音乐（RR2-001 已修加载页卡死，主菜单 L3）。
 - Dungeon Hunter 2、9mm、Sacred Odyssey 的存档与长时间运行。
 - 预缓冲改动对其他 AudioUnit 游戏（NOVA.3/RR2/Driver 等）的回归。
 - 各游戏 L3 关卡存档可恢复（本次重启测试已清过应用数据）。

@@ -655,6 +655,11 @@ impl ObjC {
             ));
         } else {
             if !use_placeholder {
+                log!(
+                    "Missing class {:?}; host backtrace:\n{}",
+                    name,
+                    std::backtrace::Backtrace::force_capture()
+                );
                 panic!("Missing implementation for class {name}!");
             }
 
@@ -1119,10 +1124,24 @@ impl ObjC {
 }
 
 pub(super) fn objc_getClass(env: &mut Environment, name: ConstPtr<u8>) -> id {
-    let name_str = env.mem.cstr_at_utf8(name).unwrap();
-    env.objc
-        .get_class(name_str, false, &env.mem)
-        .unwrap_or_else(|| panic!("objc_getClass() for unimplemented class {name_str}"))
+    let name_str = match env.mem.cstr_at_utf8(name) {
+        Ok(name) => name.to_string(),
+        Err(_) => return nil,
+    };
+    // Apple's runtime returns nil for classes that aren't registered. Guests
+    // use this for optional feature/SDK detection and for anti-tamper probes
+    // (Real Racing 3 asks for a class that is never present), so a lookup
+    // must not abort the app.
+    match env.objc.try_get_known_class(&name_str, &mut env.mem) {
+        Some(class) => class,
+        None => {
+            log_dbg!(
+                "objc_getClass({:?}) -> nil (class not registered)",
+                name_str
+            );
+            nil
+        }
+    }
 }
 
 pub(super) fn class_getSuperclass(env: &mut Environment, cls: Class) -> Class {
