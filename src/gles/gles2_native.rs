@@ -300,10 +300,62 @@ unsafe fn detect_multisample_support(
     MultisampleSupport::None
 }
 
+/// Remove GLSL comments, keeping newlines so line numbers stay aligned. Some
+/// engines (UDK among them) put their `precision ... float;` declaration
+/// inside the copyright block comment, where the compiler ignores it; checks
+/// for that declaration must look at the code only.
+fn strip_glsl_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(c) = chars.next() {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+                if c == '\n' {
+                    out.push('\n');
+                }
+            }
+        } else if c == '/' && chars.peek() == Some(&'/') {
+            while chars.peek().is_some_and(|&c| c != '\n') {
+                chars.next();
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Returns the qualifier of the first default float precision declaration that
+/// appears anywhere in `source`, including inside comments.
+fn mentioned_float_precision(source: &str) -> Option<&'static str> {
+    for line in source.lines() {
+        if let Some(rest) = line.trim().strip_prefix("precision") {
+            let mut parts = rest.split_whitespace();
+            let qualifier = parts.next();
+            let ty = parts.next();
+            if matches!(ty, Some(t) if t.starts_with("float")) {
+                match qualifier {
+                    Some("highp") => return Some("highp"),
+                    Some("mediump") => return Some("mediump"),
+                    Some("lowp") => return Some("lowp"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Returns `true` if the shader source contains a top-level default float
 /// precision declaration (`precision lowp|mediump|highp float;`).
 fn shader_has_default_float_precision(source: &str) -> bool {
-    for line in source.lines() {
+    let code = strip_glsl_comments(source);
+    for line in code.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("precision") {
             let rest = rest.trim_start();
@@ -587,23 +639,31 @@ fn patch_shader_for_native_es2(
     inject_default_float_precision: bool,
     is_vertex_shader: bool,
 ) -> String {
+    // Comments mean nothing to the compiler, but engines do put directives
+    // that matter inside them (UDK hides its `precision ... float;` in the
+    // copyright block comment), and the line-based fix-ups below would shuffle
+    // those lines around and change what they mean. Drop the comments first,
+    // remembering the qualifier the app asked for.
+    let precision_hint = mentioned_float_precision(source);
+    let source = strip_glsl_comments(source);
+
     // The extension is fragment-only, so a vertex shader, or a source shared
     // by both stages (Monster Hunter's are, with `#define FRAGMENT` added for
     // the fragment shader), must emulate the samplers so the stages agree.
     let shared_by_both_stages = source.contains("FRAGMENT");
     let source = patch_shadow_samplers_extension(
-        source,
+        &source,
         is_vertex_shader,
         shadow_samplers_ext_supported && !is_vertex_shader && !shared_by_both_stages,
     );
     let source = inline_legacy_shadow_uniform_initializers(&source);
+    let has_default_float_precision = shader_has_default_float_precision(&source);
     let lines: Vec<&str> = source.lines().collect();
 
     // Separate lines into categories for hoisting.
     let mut version_line: Option<String> = None;
     let mut extension_lines: Vec<String> = Vec::new();
     let mut body_lines: Vec<String> = Vec::new();
-    let mut has_default_float_precision = false;
     let mut cond_depth: usize = 0;
 
     for line in &lines {
@@ -629,18 +689,6 @@ fn patch_shader_for_native_es2(
             extension_lines.push(line.to_string());
         } else {
             body_lines.push(line.to_string());
-        }
-
-        if let Some(rest) = trimmed.strip_prefix("precision") {
-            let rest = rest.trim_start();
-            let mut parts = rest.split_whitespace();
-            let qualifier = parts.next();
-            let ty = parts.next();
-            if matches!(qualifier, Some("lowp" | "mediump" | "highp"))
-                && matches!(ty, Some(t) if t.starts_with("float"))
-            {
-                has_default_float_precision = true;
-            }
         }
     }
 
@@ -687,7 +735,11 @@ fn patch_shader_for_native_es2(
         }
     }
     if inject_default_float_precision && !is_vertex_shader && !has_default_float_precision {
-        out.push_str("precision mediump float;\n");
+        // Keep the qualifier the app asked for, even if it ended up inside a
+        // comment: some shaders pack depth into a colour channel and rely on
+        // highp there.
+        let qualifier = precision_hint.unwrap_or("mediump");
+        out.push_str(&format!("precision {qualifier} float;\n"));
     }
     for line in &body_rest {
         out.push_str(line.as_str());
@@ -795,8 +847,31 @@ fn replace_texture_lod_ext_calls(source: &str) -> String {
 mod tests {
     use super::{
         inline_legacy_shadow_uniform_initializers, patch_shader_for_native_es2,
-        shader_has_default_float_precision,
+        shader_has_default_float_precision, strip_glsl_comments,
     };
+
+    #[test]
+    fn strip_glsl_comments_keeps_line_numbers() {
+        let src = "a // x\n/* b\nc */d\n";
+        let out = strip_glsl_comments(src);
+        assert_eq!(out.matches('\n').count(), src.matches('\n').count());
+        assert_eq!(out.trim(), "a \n\nd");
+    }
+
+    #[test]
+    fn ignores_float_precision_inside_comments() {
+        // UDK wraps the declaration in its copyright block comment.
+        let src = "#version 100\n/**\n#ifdef DEFINE_DEFAULT_PRECISION\nprecision highp float;\n#endif\n * Copyright\n */\nfloat Square(float a) { return a * a; }\n";
+        assert!(!shader_has_default_float_precision(src));
+        let out = patch_shader_for_native_es2(src, true, false, true, true, false);
+        // Honour the qualifier the app asked for, since shaders like this one
+        // pack depth into RGB and need the range.
+        // The declaration is injected at the top; the copy inside the comment
+        // is inert and stays put.
+        let precision_pos = out.find("precision highp float;").unwrap();
+        let square_pos = out.find("float Square").unwrap();
+        assert!(precision_pos < square_pos, "got:\n{out}");
+    }
 
     #[test]
     fn injects_default_float_precision_when_missing() {
@@ -2073,6 +2148,15 @@ impl GLES for GLES2Native<'_> {
         infoLog: *mut GLchar,
     ) {
         gles2::GetShaderInfoLog(shader, maxLength, length, infoLog)
+    }
+    unsafe fn GetAttachedShaders(
+        &mut self,
+        program: GLuint,
+        maxCount: GLsizei,
+        count: *mut GLsizei,
+        shaders: *mut GLuint,
+    ) {
+        gles2::GetAttachedShaders(program, maxCount, count, shaders)
     }
     unsafe fn GetShaderSource(
         &mut self,

@@ -1005,6 +1005,14 @@ pub const CLASSES: ClassExports = objc_classes! {
                 } else {
                     let mut renderbuffer: gles11::types::GLint = 0;
                     unsafe { gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut renderbuffer); }
+                    // iOS hands out drawables that read as black, but a
+                    // tile-based driver may leave fresh storage holding its own
+                    // fill pattern, which then shows through in columns the app
+                    // never draws (BioShock never touches its last one). Clear
+                    // the storage once so those areas are black like on device.
+                    unsafe {
+                        clear_renderbuffer_storage(gles.as_mut(), renderbuffer as u32, width, height)
+                    };
                     Some(renderbuffer as u32)
                 }
             }
@@ -1313,6 +1321,36 @@ unsafe fn get_floats<const N: usize>(gles: &mut dyn GLES, pname: GLenum) -> [GLf
     gles.GetFloatv(pname, res.as_mut_ptr());
     res
 }
+/// Clear freshly allocated renderbuffer storage, so it reads as black rather
+/// than as whatever the driver left in the memory it was handed.
+unsafe fn clear_renderbuffer_storage(
+    gles: &mut dyn GLES,
+    renderbuffer: GLuint,
+    width: u32,
+    height: u32,
+) {
+    let mut old_framebuffer: GLint = 0;
+    gles.GetIntegerv(gles11::FRAMEBUFFER_BINDING_OES, &mut old_framebuffer);
+    let mut framebuffer: GLuint = 0;
+    gles.GenFramebuffersOES(1, &mut framebuffer);
+    gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, framebuffer);
+    gles.FramebufferRenderbufferOES(
+        gles11::FRAMEBUFFER_OES,
+        gles11::COLOR_ATTACHMENT0_OES,
+        gles11::RENDERBUFFER_OES,
+        renderbuffer,
+    );
+    if gles.CheckFramebufferStatusOES(gles11::FRAMEBUFFER_OES) == gles11::FRAMEBUFFER_COMPLETE_OES {
+        let old_clear = get_floats::<4>(gles, gles11::COLOR_CLEAR_VALUE);
+        gles.ClearColor(0.0, 0.0, 0.0, 1.0);
+        gles.Viewport(0, 0, width as GLsizei, height as GLsizei);
+        gles.Clear(gles11::COLOR_BUFFER_BIT);
+        gles.ClearColor(old_clear[0], old_clear[1], old_clear[2], old_clear[3]);
+    }
+    gles.BindFramebufferOES(gles11::FRAMEBUFFER_OES, old_framebuffer as GLuint);
+    gles.DeleteFramebuffersOES(1, &framebuffer);
+}
+
 unsafe fn get_renderbuffer_size(gles: &mut dyn GLES) -> (GLsizei, GLsizei) {
     let mut width: GLint = 0;
     let mut height: GLint = 0;

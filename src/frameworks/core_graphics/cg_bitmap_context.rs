@@ -1335,7 +1335,7 @@ pub const FUNCTIONS: FunctionExports = &[
 #[cfg(test)]
 #[test]
 fn test_rect_clip_limits_drawing() {
-    use super::{CGPoint, CGRect, CGSize};
+    use super::CGPoint;
     let mut pixels = vec![0u8; 4 * 4 * 4];
     let mut clip_path = Path::default();
     let corners = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)];

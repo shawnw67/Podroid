@@ -539,6 +539,34 @@ DDPR-001 修完后同一套 CAVE 引擎的其它三款复测：
 - 补单测 `decimal_style_groups_and_trims`（分组、负号、分组关闭、
   groupingSize=0、组大小 2 的前导短组）。
 
+### 2026-12-05 BioShock（UDK）
+
+`com.2k.bioshock` 1.3.5，iPhone 5 profile，ES 2.0。三项修复后从黑屏走到
+主菜单和开场（飞机客舱）场景。
+
+- `glGetAttachedShaders` 在 ES 2.0 原生后端是 `todo!()`，启动即 panic；
+  改为转发给真实驱动。
+- **UDK 把 `precision highp float;` 写在版权块注释里**，驱动不认，于是
+  Adreno 报 `S0033: no default precision defined for function 'Square'`，
+  所有片元着色器编译失败、场景全黑。修复：判断「有没有默认 float 精度」
+  时先剥注释（保留换行，行号不变）；注入时优先沿用注释里写明的限定符
+  （这里是 `highp`，该 shader 用 RGB 打包深度，中等精度会出问题）。补丁
+  流程也改成先剥注释再打，否则按行的指令搬移会把注释里的声明搬成死代码。
+- 新建 drawable renderbuffer 后清零：iOS 上新分配的 drawable 读出来是
+  黑色，而 Adreno 会留自己的填充图案，游戏没画到的列会透出纯绿（
+  BioShock 每帧都不碰最后 1 列，放大约 3 像素的绿色竖线）。清零后该列
+  变黑。
+
+已知问题（待观察/待修）：
+
+- 开场 `PlaneSequence.m4v` 走 `MPMoviePlayerController`，我们只是桩，
+  视频和它的字幕不会出现。
+- 字幕条渲染成白底浅色字（应为深色半透明底 + 白字），疑似该 overlay 的
+  混合/纹理 alpha 处理有误。
+- 默认 `--parallel-guest` 下启动阶段偶发
+  `Message retain to 0x… has a null class`（objc 对象在多 guest 线程下被
+  提前释放）。`--parallel-guest=1` 连跑多次不复现，暂时用它规避。
+
 ### 待验证
 
 - Real Racing 3 长时间稳定性抽查（RR3-001 已修启动崩溃，实机开赛并由用户确认无问题，L5）。

@@ -1099,6 +1099,15 @@ impl GLES for GLES3OnGL3<'_> {
     ) {
         gl33::GetShaderInfoLog(shader, maxLength, length, infoLog)
     }
+    unsafe fn GetAttachedShaders(
+        &mut self,
+        program: GLuint,
+        maxCount: GLsizei,
+        count: *mut GLsizei,
+        shaders: *mut GLuint,
+    ) {
+        gl33::GetAttachedShaders(program, maxCount, count, shaders)
+    }
     unsafe fn GetShaderSource(
         &mut self,
         shader: GLuint,
