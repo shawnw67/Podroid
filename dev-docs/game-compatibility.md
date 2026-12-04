@@ -509,6 +509,33 @@ L3 主菜单，L4 进入实际游戏，L5 核心玩法基本正常，L6 稳定�
   import）、ES2 上下文（该作是纯 ES1 固定管线）、上传空纹理。
 - 待验证：长时间游玩、音效与 BGM、iPad 版资源分支。
 
+### 2026-12-05 CAVE 组联测（Espgaluda2 / Mushihimesama 2 / DaiOuJou）
+
+DDPR-001 修完后同一套 CAVE 引擎的其它三款复测：
+
+- **Espgaluda2**：启动到「ASAGI SMARTPHONE MODE」演示，精灵、HUD、
+  背景全部正常，无白块、无 panic。评级 **L4**（进入实际游玩）。
+- **Mushihimesama 2**（`mushi2AC`）：先是启动即崩
+  `NSNumberFormatter does not respond to selector "setGroupingSeparator:"`，
+  补齐后又缺 `stringForObjectValue:`。修复见下；之后进入
+  「Original Mode」演示，画面正常，无 panic。评级 **L4**。
+- **DaiOuJou**（`daioujou`）：不再在 NOW LOADING 后退出，进入实机
+  弹幕关卡（分数 400 万+、MAX 65 HIT、SHOT/LASER/BOMB HUD 全正常），
+  无白块、无 panic。评级 **L4**。途中出现过一次自动打开
+  `cave-world.com` 导致退出（`openURL:` 按 iPhone OS 语义即退出进程，
+  宿主浏览器被拉起），是否为偶发/由新闻条触发待观察。
+
+`NSNumberFormatter` 补齐（`foundation/ns_number_formatter.rs`）：
+
+- 新增 `groupingSeparator` / `decimalSeparator` / `groupingSize` /
+  `usesGroupingSeparator` / `minimumFractionDigits` /
+  `maximumFractionDigits` 的存取器（含 retain/release），以及
+  `stringForObjectValue:`（转调 `stringFromNumber:`）。
+- `NSNumberFormatterDecimalStyle` 改为按上述设置做真正的千分位分组与
+  小数位裁剪，而不是写死「3 位小数 + 去尾零」。
+- 补单测 `decimal_style_groups_and_trims`（分组、负号、分组关闭、
+  groupingSize=0、组大小 2 的前导短组）。
+
 ### 待验证
 
 - Real Racing 3 长时间稳定性抽查（RR3-001 已修启动崩溃，实机开赛并由用户确认无问题，L5）。
